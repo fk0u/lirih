@@ -1,0 +1,20 @@
+.env
+*.env.local
+node_modules/
+dist/
+build/
+.gradle/
+local.properties
+*.keystore
+*.jks
+.kotlin/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Internal Documents
+
+docs/MASTER_PROMPT.md
+CLAUDE.md
+docs/README.md

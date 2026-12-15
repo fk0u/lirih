@@ -1,0 +1,46 @@
+{
+  "name": "lirih-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Untrusted ciphertext sync server and pairing relay for Lirih",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0 <27.0.0"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1190.0",
+    "@aws-sdk/s3-request-presigner": "3.1190.0",
+    "@hono/node-server": "2.1.12",
+    "@hono/node-ws": "1.3.2",
+    "hono": "4.13.27",
+    "jose": "6.3.1",
+    "kysely": "0.29.9",
+    "libsodium-wrappers-sumo": "0.8.4",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@testcontainers/minio": "12.2.3",
+    "@testcontainers/postgresql": "12.2.3",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}

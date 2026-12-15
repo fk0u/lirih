@@ -1,0 +1,57 @@
+name: CI Vectors
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'spec/**'
+      - 'packages/lirih_core/**'
+      - 'server/**'
+      - '.github/workflows/ci-vectors.yml'
+  pull_request:
+    paths:
+      - 'spec/**'
+      - 'packages/lirih_core/**'
+      - 'server/**'
+      - '.github/workflows/ci-vectors.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  kotlin-vectors:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Run Kotlin vector suite
+        run: ./gradlew :packages:lirih_core:jvmTest --no-daemon
+
+  ts-vectors:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node 26 LTS
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Run TypeScript vector suite
+        working-directory: server
+        run: |
+          npm ci
+          npm test

@@ -1,0 +1,50 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issue?** Don't file it here. Follow SECURITY.md instead.
+        Never paste note content, keys, PINs or your Recovery Key into an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [Android, Windows, Linux, macOS, iOS, Server / self-host]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App or server version
+    validations:
+      required: true
+  - type: dropdown
+    id: hosting
+    attributes:
+      label: Sync
+      options: [Hosted, Self-hosted, Not syncing]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Check that they contain no note content, titles, keys or real IDs.
+      render: shell
