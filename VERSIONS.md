@@ -29,10 +29,10 @@ All toolchain and dependency versions pinned in Phase 0. Do not upgrade major ve
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | `1.11.0` | Structured concurrency for sync & async I/O |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | `1.13.0` | Golden vector JSON parsing & internal UI/domain models (wire format is hand-specified binary per ADR-0006) |
 | `com.diffplug.spotless` | `8.12.0` | Formatting gate (`ktlint` `1.8.0`) |
+| `com.goterl:lazysodium-java` | `5.2.0` | Official C `libsodium` native bindings for JVM behind `SodiumCrypto` (I-3, ADR-0009; approved by Ghani) |
+| `net.java.dev.jna:jna` | `5.19.1` | Native bridge required by `lazysodium-java` |
 | `net.zetetic:sqlcipher-android` | `4.21.0` | Planned Phase 4: encrypted local SQLite + FTS5 on Android |
 | `app.cash.sqldelight` | `2.4.1` | Planned Phase 4: typed SQLite/SQLCipher + FTS5 queries across KMP |
-
-*(libsodium native binding for `lirih_core` will be added and justified in Phase 1 per §12.)*
 
 ## Server Dependencies (`server/package.json`)
 

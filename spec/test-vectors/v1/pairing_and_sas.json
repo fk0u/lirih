@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "description": "Lirih v1 QR pairing payload, session key, 6-digit SAS, and provisioning package",
+    "relayIdHex": "a9932f023524bf6981104ad4e6b6a3e3",
+    "pairingSecretHex": "00bfd18da196cf73fa70935bb1433902",
+    "expiresAtMs": 1700000090000,
+    "qrPayloadHex": "0001a9932f023524bf6981104ad4e6b6a3e3071d695d33b4a02b2febd33ccd8653a1cf45d81eab515fef26f1075039ae5a5900bfd18da196cf73fa70935bb14339020000018bcfe6c790",
+    "aEphSkHex": "5968d2a43e62c99a98d5191da55334409a768076d220d8fa64d5794aa74f59d2",
+    "aEphPubHex": "071d695d33b4a02b2febd33ccd8653a1cf45d81eab515fef26f1075039ae5a59",
+    "bEphSkHex": "6ac95d66ce73eb097234479a9a8459d23f3219a9bb5a5536811d9600f9d4a510",
+    "bEphPubHex": "c0500c152ea26ef64a899cb681b00aad1cbf05ce73d93838cbf77d3ab391c947",
+    "bSignPubHex": "e656569ea13dde023520485577ae1ba958c030eafe584fee67b6bf347d5c626c",
+    "bKexPubHex": "2f34ab22a0de435094dbb72370c885b5b146b5f12da6f768b3334f906bf1531a",
+    "sessionKeyHex": "9a8f774996f65f12e29f28eeb0b9c2599904e76b803dbb0817ab34f778da6fff",
+    "expectedSas": "427785",
+    "provisioningCiphertextHex": "c630f8523a851731639f7c427df07815956faeb699aee0d7b1369b5f10b5e4fb2c431ef92d5fb251b9f90427d257cb92ec6ba0127061f25633fe714158879ce6a298c498ec9e24e6d3d4c1014c140def6eceb825cda45b7ec3a6273d1d51f2fc83c01ddb6ef51ab9beb4cd7acada2fd5926129393ac96ae301ef5e237929c3ad265e2f8c"
+}
