@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "description": "Lirih v1 Ed25519 auth challenge canonical transcript and signature",
+    "vaultIdHex": "04dde8505b94d5a55adb931d2e7ef99b",
+    "deviceIdHex": "cbe6b14a9482203927554e08d288b5e5",
+    "challengeIdHex": "456f8b76df0d11343e0cb03efcf4c6c5",
+    "nonceHex": "bfef3760ab2822d6a89af6981b3daa81c07439b924c671d7c6f2394c92995d5b",
+    "issuedAtMs": 1700000000000,
+    "expiresAtMs": 1700000060000,
+    "deviceSignPubHex": "158d93a10f145f66b456ef8e4511e1a9aaff9feea0e43cc874dce1e206b2e8d9",
+    "canonicalTranscriptHex": "6c697269682f76312f617574682d6368616c6c656e67650004dde8505b94d5a55adb931d2e7ef99bcbe6b14a9482203927554e08d288b5e5456f8b76df0d11343e0cb03efcf4c6c5bfef3760ab2822d6a89af6981b3daa81c07439b924c671d7c6f2394c92995d5b0000018bcfe568000000018bcfe65260",
+    "signatureHex": "4a649587bf9391cec3175672f610ca74a307ace5fe62a8066ba6800586a3087f6b66c90216c3f81a43bdf61c639e8896f0033d7a1d5d1ccc0d1588307a5efe00"
+}

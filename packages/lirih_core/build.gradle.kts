@@ -24,5 +24,9 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
+        jvmMain.dependencies {
+            implementation(libs.lazysodium.java)
+            implementation(libs.jna)
+        }
     }
 }
