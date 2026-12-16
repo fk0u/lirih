@@ -76,13 +76,13 @@ assets/                Logo, banner, social preview, design tokens
 
 ## Roadmap
 
-- [ ] Protocol spec v1 + golden test vectors
-- [ ] Malicious-server test suite (reorder, inject device, rollback)
-- [ ] lirih-server MVP: challenge auth, ops, device log, pairing relay, blobs
-- [ ] Android app: onboarding, notes, QR pairing, revoke, Recovery Key
-- [ ] Desktop app + 8-character pairing code fallback, WhatsApp text import
-- [ ] Self-host compose + closed hosted beta
-- [ ] iOS and macOS, share extension, widgets
+- [x] Protocol spec v1 + golden test vectors
+- [x] Malicious-server test suite (reorder, inject device, rollback)
+- [x] lirih-server MVP: challenge auth, ops, device log, pairing relay, blobs
+- [x] Android app: onboarding, notes, QR pairing, revoke, Recovery Key
+- [x] Desktop app + WhatsApp text import *(8-character PAKE fallback deferred to Phase 2 per ADR-0002)*
+- [x] Self-host compose + beta runbooks & UU PDP legal drafts
+- [ ] iOS and macOS, share extension, widgets, 8-character PAKE fallback
 - [ ] External security audit
 
 ## Contributing
