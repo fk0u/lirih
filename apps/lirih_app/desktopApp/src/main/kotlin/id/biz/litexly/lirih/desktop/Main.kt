@@ -14,6 +14,7 @@ import id.biz.litexly.lirih.app.LirihApp
 fun main() =
     application {
         val security = DesktopSecurityHelpers()
+        val storage = DesktopEncryptedVaultStorage(DesktopHardwareKeystore())
         Window(
             onCloseRequest = ::exitApplication,
             title = "Lirih",
@@ -27,6 +28,6 @@ fun main() =
                 isCaptureShortcut
             },
         ) {
-            LirihApp(clipboard = security)
+            LirihApp(clipboard = security, storage = storage)
         }
     }

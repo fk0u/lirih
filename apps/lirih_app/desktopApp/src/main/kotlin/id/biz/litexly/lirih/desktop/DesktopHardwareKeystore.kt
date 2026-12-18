@@ -94,7 +94,7 @@ class DesktopHardwareKeystore : HardwareKeystore {
     }
 
     private companion object {
-        const val SERVICE_NAME: String = "id.biz.litexly.lirih"
+        const val SERVICE_NAME: String = "tech.kousozo.lirih"
         const val ACCOUNT_NAME: String = "dwk-v1"
         const val REF_MARKER: String = "keyring-ref-v1"
     }
