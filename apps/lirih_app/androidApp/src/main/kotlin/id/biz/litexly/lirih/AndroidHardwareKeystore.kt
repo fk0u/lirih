@@ -1,13 +1,15 @@
 package id.biz.litexly.lirih
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.security.keystore.StrongBoxUnavailableException
 import id.biz.litexly.lirih.app.platform.HardwareKeystore
+import java.security.InvalidAlgorithmParameterException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -49,19 +51,30 @@ class AndroidHardwareKeystore(
         }
     }
 
+    private fun isDeviceSecure(): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return km?.isDeviceSecure == true
+    }
+
     private fun getOrCreateKey(
         alias: String,
         biometricPerUse: Boolean,
     ): SecretKey {
         val existing = keyStore.getKey(alias, null) as? SecretKey
         if (existing != null) return existing
-        return generateKey(alias, biometricPerUse, tryStrongBox = true)
+        return generateKey(
+            alias = alias,
+            biometricPerUse = biometricPerUse,
+            tryStrongBox = true,
+            tryUnlockedRequired = isDeviceSecure(),
+        )
     }
 
     private fun generateKey(
         alias: String,
         biometricPerUse: Boolean,
         tryStrongBox: Boolean,
+        tryUnlockedRequired: Boolean,
     ): SecretKey {
         val builder =
             KeyGenParameterSpec
@@ -69,7 +82,7 @@ class AndroidHardwareKeystore(
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
-                .setUnlockedDeviceRequired(true)
+                .setUnlockedDeviceRequired(tryUnlockedRequired)
 
         if (biometricPerUse && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // ADR-0001: require strong biometric auth per use
@@ -86,10 +99,37 @@ class AndroidHardwareKeystore(
             val key = keyGen.generateKey()
             if (tryStrongBox) strongBoxBacked = true
             key
-        } catch (_: StrongBoxUnavailableException) {
-            // Fallback to TEE when hardware StrongBox is not present (I-4)
-            strongBoxBacked = false
-            generateKey(alias, biometricPerUse, tryStrongBox = false)
+        } catch (e: ProviderException) {
+            // Includes StrongBoxUnavailableException (subclass of ProviderException) and OEM KeyMint HAL errors
+            when {
+                tryStrongBox -> {
+                    strongBoxBacked = false
+                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = tryUnlockedRequired)
+                }
+
+                tryUnlockedRequired -> {
+                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = false)
+                }
+
+                else -> {
+                    throw e
+                }
+            }
+        } catch (e: InvalidAlgorithmParameterException) {
+            when {
+                tryStrongBox -> {
+                    strongBoxBacked = false
+                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = tryUnlockedRequired)
+                }
+
+                tryUnlockedRequired -> {
+                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = false)
+                }
+
+                else -> {
+                    throw e
+                }
+            }
         }
     }
 

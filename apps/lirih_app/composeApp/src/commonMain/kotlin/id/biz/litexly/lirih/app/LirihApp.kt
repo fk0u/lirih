@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -138,6 +139,7 @@ fun LirihApp(
         var pairingState by remember { mutableStateOf(PairingUiState()) }
         var settingsState by remember { mutableStateOf(SettingsUiState()) }
         var serverUrl by remember { mutableStateOf(initialSnapshot?.serverUrl.orEmpty()) }
+        var onboardingError by remember { mutableStateOf<String?>(null) }
         var unlockError by remember { mutableStateOf<String?>(null) }
         var importState by remember { mutableStateOf(ImportWaUiState()) }
         var importError by remember { mutableStateOf<String?>(null) }
@@ -162,15 +164,20 @@ fun LirihApp(
         fun persistSnapshot(
             nextNotes: NotesUiState = notesState,
             nextServerUrl: String = serverUrl,
-        ) {
-            storage.saveSnapshot(
-                PersistedVaultSnapshot(
-                    serverUrl = nextServerUrl,
-                    recoveryKeyBackedUp = nextNotes.recoveryKeyBackedUp,
-                    notes = nextNotes.notes.map { it.toPersisted() },
-                ),
-            )
-        }
+        ): String? =
+            try {
+                storage.saveSnapshot(
+                    PersistedVaultSnapshot(
+                        serverUrl = nextServerUrl,
+                        recoveryKeyBackedUp = nextNotes.recoveryKeyBackedUp,
+                        notes = nextNotes.notes.map { it.toPersisted() },
+                    ),
+                )
+                null
+            } catch (e: Exception) {
+                // I-5: surface exception type only, never note contents or PINs
+                "Failed to save encrypted vault (${e::class.simpleName ?: "StorageError"})."
+            }
 
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -179,10 +186,16 @@ fun LirihApp(
             when (destination) {
                 AppDestination.ONBOARDING -> {
                     OnboardingScreen(
+                        errorMessage = onboardingError,
                         onFinish = {
-                            lockState = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
-                            persistSnapshot()
-                            destination = AppDestination.NOTES
+                            val saveError = persistSnapshot()
+                            if (saveError != null) {
+                                onboardingError = saveError
+                            } else {
+                                onboardingError = null
+                                lockState = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
+                                destination = AppDestination.NOTES
+                            }
                         },
                     )
                 }
@@ -401,7 +414,10 @@ fun LirihApp(
 }
 
 @Composable
-private fun OnboardingScreen(onFinish: () -> Unit) {
+private fun OnboardingScreen(
+    errorMessage: String?,
+    onFinish: () -> Unit,
+) {
     val pinState = rememberTextFieldState()
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -430,6 +446,14 @@ private fun OnboardingScreen(onFinish: () -> Unit) {
             label = { Text("Create PIN (6+ digits) or passphrase") },
             modifier = Modifier.fillMaxWidth(),
         )
+        errorMessage?.let { msg ->
+            Text(
+                text = msg,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Button(
             onClick = onFinish,
             enabled = pinState.text.length >= 6,
@@ -497,7 +521,12 @@ private fun NotesScreen(
 
     // §6: cursor focused immediately in input when opening the app
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        withFrameNanos {}
+        try {
+            focusRequester.requestFocus()
+        } catch (_: IllegalStateException) {
+            // FocusRequester not yet attached on first subcomposition frame
+        }
     }
 
     Scaffold(
