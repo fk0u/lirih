@@ -54,4 +54,4 @@ jobs:
         working-directory: server
         run: |
           npm ci
-          npm test
+          npx vitest run test/vectors

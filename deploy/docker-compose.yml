@@ -22,7 +22,7 @@ services:
       postgres:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
     expose:
       - "8080"
     healthcheck:
@@ -47,7 +47,9 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    # Official Docker Hub minio/minio images were removed; use Chainguard's public non-root MinIO image.
+    # Any S3-compatible server (SeaweedFS, Garage, RustFS, Cloudflare R2, AWS S3) works as a drop-in replacement.
+    image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
     command: server /data
     environment:
@@ -55,11 +57,6 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
     volumes:
       - blobs:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   caddy:
     image: caddy:2-alpine
