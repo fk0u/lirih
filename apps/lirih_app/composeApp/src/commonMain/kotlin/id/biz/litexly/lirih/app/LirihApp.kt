@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -65,18 +67,32 @@ import id.biz.litexly.lirih.app.core.theme.LocalLirihColors
 import id.biz.litexly.lirih.app.feature.devices.presentation.DeviceListItem
 import id.biz.litexly.lirih.app.feature.devices.presentation.DevicesUiState
 import id.biz.litexly.lirih.app.feature.devices.presentation.SettingsUiState
+import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaIntent
+import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaParseOutcome
+import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaReducer
+import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaScreen
+import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaUiState
+import id.biz.litexly.lirih.app.feature.importwa.presentation.UnavailableWhatsAppImportParser
+import id.biz.litexly.lirih.app.feature.importwa.presentation.WhatsAppImportParser
+import id.biz.litexly.lirih.app.feature.notes.presentation.NoteBubbleItem
 import id.biz.litexly.lirih.app.feature.notes.presentation.NoteSyncStatus
 import id.biz.litexly.lirih.app.feature.notes.presentation.NotesEffect
 import id.biz.litexly.lirih.app.feature.notes.presentation.NotesIntent
 import id.biz.litexly.lirih.app.feature.notes.presentation.NotesReducer
 import id.biz.litexly.lirih.app.feature.notes.presentation.NotesUiState
+import id.biz.litexly.lirih.app.feature.pairing.presentation.FallbackQrMatrixEncoder
 import id.biz.litexly.lirih.app.feature.pairing.presentation.PairingIntent
 import id.biz.litexly.lirih.app.feature.pairing.presentation.PairingReducer
 import id.biz.litexly.lirih.app.feature.pairing.presentation.PairingStage
 import id.biz.litexly.lirih.app.feature.pairing.presentation.PairingUiState
+import id.biz.litexly.lirih.app.feature.pairing.presentation.QrCodeCanvas
+import id.biz.litexly.lirih.app.feature.pairing.presentation.QrMatrixEncoder
+import id.biz.litexly.lirih.app.platform.BiometricAuthenticator
 import id.biz.litexly.lirih.app.platform.NoOpPlatformSecurity
 import id.biz.litexly.lirih.app.platform.ScreenProtectionController
 import id.biz.litexly.lirih.app.platform.SensitiveClipboard
+import id.biz.litexly.lirih.app.platform.UnavailableBiometricAuthenticator
+import id.biz.litexly.lirih.core.importwa.DateOrder
 import kotlinx.coroutines.delay
 
 private enum class AppDestination {
@@ -87,6 +103,7 @@ private enum class AppDestination {
     DEVICES,
     RECOVERY,
     SETTINGS,
+    IMPORT_WA,
 }
 
 @Composable
@@ -95,6 +112,9 @@ fun LirihApp(
     clipboard: SensitiveClipboard = NoOpPlatformSecurity,
     screenProtection: ScreenProtectionController = NoOpPlatformSecurity,
     storage: LocalVaultStorage = InMemoryVaultStorage,
+    biometric: BiometricAuthenticator = UnavailableBiometricAuthenticator,
+    qrEncoder: QrMatrixEncoder = FallbackQrMatrixEncoder,
+    whatsAppParser: WhatsAppImportParser = UnavailableWhatsAppImportParser,
 ) {
     LirihTheme {
         val initialSnapshot = remember { storage.loadSnapshot() }
@@ -115,6 +135,11 @@ fun LirihApp(
         }
         var pairingState by remember { mutableStateOf(PairingUiState()) }
         var settingsState by remember { mutableStateOf(SettingsUiState()) }
+        var serverUrl by remember { mutableStateOf(initialSnapshot?.serverUrl.orEmpty()) }
+        var unlockError by remember { mutableStateOf<String?>(null) }
+        var importState by remember { mutableStateOf(ImportWaUiState()) }
+        var importError by remember { mutableStateOf<String?>(null) }
+        var pendingImportBodies by remember { mutableStateOf<List<String>>(emptyList()) }
         var devicesState by remember {
             mutableStateOf(
                 DevicesUiState(
@@ -132,6 +157,19 @@ fun LirihApp(
             )
         }
 
+        fun persistSnapshot(
+            nextNotes: NotesUiState = notesState,
+            nextServerUrl: String = serverUrl,
+        ) {
+            storage.saveSnapshot(
+                PersistedVaultSnapshot(
+                    serverUrl = nextServerUrl,
+                    recoveryKeyBackedUp = nextNotes.recoveryKeyBackedUp,
+                    notes = nextNotes.notes.map { it.toPersisted() },
+                ),
+            )
+        }
+
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface,
@@ -141,7 +179,7 @@ fun LirihApp(
                     OnboardingScreen(
                         onFinish = {
                             lockState = AppLockReducer.onPinUnlockSuccess(lockState, 1L, 1)
-                            storage.saveSnapshot(PersistedVaultSnapshot())
+                            persistSnapshot()
                             destination = AppDestination.NOTES
                         },
                     )
@@ -149,9 +187,32 @@ fun LirihApp(
 
                 AppDestination.LOCKED -> {
                     UnlockScreen(
+                        biometric = biometric,
+                        errorMessage = unlockError,
                         onUnlocked = {
                             lockState = AppLockReducer.onPinUnlockSuccess(lockState, 2L, 1)
+                            unlockError = null
                             destination = AppDestination.NOTES
+                        },
+                        onBiometricUnlock = {
+                            biometric.authenticate(
+                                title = "Unlock Lirih",
+                                subtitle = "Verify your identity to access your encrypted vault",
+                                onSuccess = {
+                                    val next = AppLockReducer.onBiometricSuccess(lockState, nowMs = 3L, currentBootCount = 1)
+                                    lockState = next
+                                    if (!next.isLocked) {
+                                        unlockError = null
+                                        destination = AppDestination.NOTES
+                                    } else {
+                                        unlockError = "PIN required after reboot, 72h, or failed attempts."
+                                    }
+                                },
+                                onFailure = { reason ->
+                                    lockState = AppLockReducer.onBiometricFailure(lockState)
+                                    unlockError = reason
+                                },
+                            )
                         },
                     )
                 }
@@ -166,12 +227,7 @@ fun LirihApp(
                                 intent is NotesIntent.MarkSynced ||
                                 intent is NotesIntent.DismissRecoveryNudge
                             ) {
-                                storage.saveSnapshot(
-                                    PersistedVaultSnapshot(
-                                        recoveryKeyBackedUp = next.recoveryKeyBackedUp,
-                                        notes = next.notes.map { it.toPersisted() },
-                                    ),
-                                )
+                                persistSnapshot(nextNotes = next)
                             }
                             when (effect) {
                                 is NotesEffect.CopyToSensitiveClipboard -> {
@@ -192,6 +248,7 @@ fun LirihApp(
                 AppDestination.PAIRING -> {
                     PairingScreen(
                         state = pairingState,
+                        qrEncoder = qrEncoder,
                         onIntent = { pairingState = PairingReducer.reduce(pairingState, it) },
                         onBack = { destination = AppDestination.NOTES },
                     )
@@ -216,7 +273,9 @@ fun LirihApp(
                 AppDestination.RECOVERY -> {
                     RecoveryScreen(
                         onComplete = {
-                            notesState = notesState.copy(recoveryKeyBackedUp = true)
+                            val next = notesState.copy(recoveryKeyBackedUp = true)
+                            notesState = next
+                            persistSnapshot(nextNotes = next)
                             destination = AppDestination.NOTES
                         },
                         onBack = { destination = AppDestination.NOTES },
@@ -226,6 +285,18 @@ fun LirihApp(
                 AppDestination.SETTINGS -> {
                     SettingsScreen(
                         state = settingsState,
+                        serverUrl = serverUrl,
+                        onSaveServerUrl = { url ->
+                            val trimmed = url.trim()
+                            serverUrl = trimmed
+                            persistSnapshot(nextServerUrl = trimmed)
+                        },
+                        onOpenImportWa = {
+                            importState = ImportWaUiState()
+                            importError = null
+                            pendingImportBodies = emptyList()
+                            destination = AppDestination.IMPORT_WA
+                        },
                         onToggleScreenshotProtection = { enabled ->
                             settingsState = settingsState.copy(screenshotProtectionEnabled = enabled)
                             screenProtection.setScreenshotProtectionEnabled(enabled)
@@ -242,9 +313,78 @@ fun LirihApp(
                         },
                         onLockNow = {
                             lockState = lockState.copy(isLocked = true)
+                            unlockError = null
                             destination = AppDestination.LOCKED
                         },
                         onBack = { destination = AppDestination.NOTES },
+                    )
+                }
+
+                AppDestination.IMPORT_WA -> {
+                    ImportWaScreen(
+                        state = importState,
+                        errorMessage = importError,
+                        onParse = { rawText, forcedOrder ->
+                            importError = null
+                            if (forcedOrder != null) {
+                                importState = ImportWaReducer.reduce(importState, ImportWaIntent.ChooseDateOrder(forcedOrder))
+                            }
+                            val preferDayFirst = forcedOrder?.let { it == DateOrder.DMY }
+                            when (val outcome = whatsAppParser.parse(rawText, preferDayFirst)) {
+                                is ImportWaParseOutcome.AmbiguousDate -> {
+                                    pendingImportBodies = emptyList()
+                                    importState =
+                                        ImportWaReducer.reduce(
+                                            importState,
+                                            ImportWaIntent.DateAmbiguous(outcome.previewLines),
+                                        )
+                                }
+
+                                is ImportWaParseOutcome.Ready -> {
+                                    pendingImportBodies = outcome.bodies
+                                    importState =
+                                        ImportWaReducer.reduce(
+                                            importState,
+                                            ImportWaIntent.PreviewReady(
+                                                totalMessages = outcome.bodies.size,
+                                                omittedMediaCount = outcome.omittedMediaCount,
+                                                skippedSystemMessages = outcome.skippedSystemMessages,
+                                            ),
+                                        )
+                                }
+
+                                is ImportWaParseOutcome.Error -> {
+                                    pendingImportBodies = emptyList()
+                                    importError = outcome.message
+                                }
+                            }
+                        },
+                        onConfirmImport = {
+                            val total = pendingImportBodies.size
+                            importState = ImportWaReducer.reduce(importState, ImportWaIntent.BatchProgress(total))
+                            val baseIndex = notesState.notes.size
+                            val importedItems =
+                                pendingImportBodies.mapIndexed { idx, body ->
+                                    val seq = baseIndex + idx + 1
+                                    NoteBubbleItem(
+                                        id = "wa-import-$seq",
+                                        body = body,
+                                        createdAtMs = seq.toLong(),
+                                        syncStatus = NoteSyncStatus.PENDING_CLOCK,
+                                    )
+                                }
+                            val nextNotes = notesState.copy(notes = notesState.notes + importedItems)
+                            notesState = nextNotes
+                            persistSnapshot(nextNotes = nextNotes)
+                            pendingImportBodies = emptyList()
+                            importState = ImportWaReducer.reduce(importState, ImportWaIntent.CompletedAndCacheCleared)
+                        },
+                        onBack = {
+                            importState = ImportWaUiState()
+                            importError = null
+                            pendingImportBodies = emptyList()
+                            destination = AppDestination.NOTES
+                        },
                     )
                 }
             }
@@ -293,7 +433,12 @@ private fun OnboardingScreen(onFinish: () -> Unit) {
 }
 
 @Composable
-private fun UnlockScreen(onUnlocked: () -> Unit) {
+private fun UnlockScreen(
+    biometric: BiometricAuthenticator,
+    errorMessage: String?,
+    onUnlocked: () -> Unit,
+    onBiometricUnlock: () -> Unit,
+) {
     val pinState = rememberTextFieldState()
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -306,12 +451,28 @@ private fun UnlockScreen(onUnlocked: () -> Unit) {
             label = { Text("PIN or passphrase") },
             modifier = Modifier.fillMaxWidth(),
         )
+        errorMessage?.let { msg ->
+            Text(
+                text = msg,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Button(
             onClick = onUnlocked,
             enabled = pinState.text.length >= 6,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
         ) {
             Text("Unlock")
+        }
+        if (biometric.isAvailable()) {
+            OutlinedButton(
+                onClick = onBiometricUnlock,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Unlock with Biometrics")
+            }
         }
     }
 }
@@ -497,11 +658,23 @@ private fun NotesScreen(
 @Composable
 private fun PairingScreen(
     state: PairingUiState,
+    qrEncoder: QrMatrixEncoder,
     onIntent: (PairingIntent) -> Unit,
     onBack: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     var holding by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.stage) {
+        if (state.stage == PairingStage.SHOWING_QR) {
+            var remaining = state.remainingSeconds
+            while (remaining > 0) {
+                delay(1_000L)
+                remaining -= 1
+                onIntent(PairingIntent.TickSecond(remaining))
+            }
+        }
+    }
 
     LaunchedEffect(holding, state.stage) {
         if (holding && state.stage == PairingStage.CONFIRM_SAS) {
@@ -544,12 +717,12 @@ private fun PairingScreen(
 
             PairingStage.SHOWING_QR -> {
                 Text(text = "Expires in ${state.remainingSeconds}s", style = MaterialTheme.typography.titleMedium)
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = state.qrPayloadText,
-                        style = LirihMonoTextStyle,
-                        modifier = Modifier.padding(20.dp),
-                    )
+                val qrMatrix = remember(state.qrPayloadText, qrEncoder) { qrEncoder.encode(state.qrPayloadText) }
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    QrCodeCanvas(matrix = qrMatrix)
                 }
                 OutlinedButton(
                     onClick = { onIntent(PairingIntent.PeerJoined("482 917")) },
@@ -685,6 +858,9 @@ private fun RecoveryScreen(
 @Composable
 private fun SettingsScreen(
     state: SettingsUiState,
+    serverUrl: String,
+    onSaveServerUrl: (String) -> Unit,
+    onOpenImportWa: () -> Unit,
     onToggleScreenshotProtection: (Boolean) -> Unit,
     onSelectAutoLock: (AutoLockTimeout) -> Unit,
     onToggleNotifPreview: (Boolean) -> Unit,
@@ -692,8 +868,15 @@ private fun SettingsScreen(
     onLockNow: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var draftServerUrl by remember(serverUrl) { mutableStateOf(serverUrl) }
+    var urlSaved by remember { mutableStateOf(false) }
+
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(text = "Security Settings", style = MaterialTheme.typography.headlineSmall)
@@ -735,6 +918,45 @@ private fun SettingsScreen(
                     }
                 }
             }
+        }
+        Text("Sync Server", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = draftServerUrl,
+            onValueChange = {
+                draftServerUrl = it
+                urlSaved = false
+            },
+            label = { Text("Server URL (e.g. https://notes.example.com)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                onClick = {
+                    onSaveServerUrl(draftServerUrl)
+                    urlSaved = true
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Save Server URL")
+            }
+            if (urlSaved) {
+                Text(
+                    text = "Saved",
+                    color = LocalLirihColors.current.success,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+        OutlinedButton(
+            onClick = onOpenImportWa,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text("Import WhatsApp Notes")
         }
         Button(onClick = onLockNow, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Text("Lock Vault Now")
