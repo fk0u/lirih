@@ -28,7 +28,7 @@ describeWithDocker('lirih-server integration (Postgres 16 + MinIO via testcontai
   it('runs 0001_init.sql migration, creates vault, and presigns MinIO blob URLs', async () => {
     await sodium.ready;
     const pgContainer = await new PostgreSqlContainer('postgres:16-alpine').start();
-    const minioContainer = await new MinioContainer('minio/minio:latest').start();
+    const minioContainer = await new MinioContainer('cgr.dev/chainguard/minio:latest').start();
 
     const store = new PostgresServerStore(pgContainer.getConnectionUri());
     try {
