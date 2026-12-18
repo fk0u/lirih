@@ -26,6 +26,8 @@ All toolchain and dependency versions pinned in Phase 0. Do not upgrade major ve
 | `org.jetbrains.compose` | `1.13.0` | Compose Multiplatform UI (ADR-0009) |
 | `androidx.compose.material3:material3` | `1.5.0` | Native Material 3 Expressive on Android |
 | `androidx.activity:activity-compose` | `1.13.0` | Android Compose Activity host |
+| `androidx.biometric:biometric` | `1.4.0` | Android `BiometricPrompt` strong-biometric unlock (ADR-0001; approved by Ghani) |
+| `com.google.zxing:core` | `3.5.4` | Standards-compliant QR matrix encoder for device pairing (approved by Ghani) |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | `1.11.0` | Structured concurrency for sync & async I/O |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | `1.13.0` | Golden vector JSON parsing & internal UI/domain models (wire format is hand-specified binary per ADR-0006) |
 | `com.diffplug.spotless` | `8.12.0` | Formatting gate (`ktlint` `1.8.0`) |

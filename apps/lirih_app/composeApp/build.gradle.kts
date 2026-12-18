@@ -47,10 +47,12 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
+            implementation(libs.zxing.core)
         }
         named("desktopMain") {
             dependencies {
                 implementation(libs.ktor.client.okhttp)
+                implementation(libs.zxing.core)
             }
         }
         commonTest.dependencies {

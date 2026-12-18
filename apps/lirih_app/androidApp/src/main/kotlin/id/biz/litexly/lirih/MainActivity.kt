@@ -3,11 +3,12 @@ package id.biz.litexly.lirih
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.fragment.app.FragmentActivity
 import id.biz.litexly.lirih.app.LirihApp
+import id.biz.litexly.lirih.app.feature.pairing.presentation.ZxingQrMatrixEncoder
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // I-17: FLAG_SECURE enabled by default (user-toggleable in Settings)
@@ -15,6 +16,7 @@ class MainActivity : ComponentActivity() {
         val security = AndroidSecurityHelpers(this)
         val keystore = AndroidHardwareKeystore(this)
         val storage = AndroidEncryptedVaultStorage(this, keystore)
+        val biometric = AndroidBiometricAuthenticator(this)
         val sharedText = extractSafeSharedText(intent)
         setContent {
             LirihApp(
@@ -22,6 +24,10 @@ class MainActivity : ComponentActivity() {
                 clipboard = security,
                 screenProtection = security,
                 storage = storage,
+                biometric = biometric,
+                qrEncoder = ZxingQrMatrixEncoder,
+                nowMsProvider = System::currentTimeMillis,
+                bootCountProvider = keystore::currentBootCount,
             )
         }
     }

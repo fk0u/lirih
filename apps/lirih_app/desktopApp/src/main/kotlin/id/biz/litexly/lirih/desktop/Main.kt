@@ -10,11 +10,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import id.biz.litexly.lirih.app.LirihApp
+import id.biz.litexly.lirih.app.feature.importwa.presentation.DesktopWhatsAppImportParser
+import id.biz.litexly.lirih.app.feature.pairing.presentation.ZxingQrMatrixEncoder
 
 fun main() =
     application {
         val security = DesktopSecurityHelpers()
         val storage = DesktopEncryptedVaultStorage(DesktopHardwareKeystore())
+        val whatsAppParser = DesktopWhatsAppImportParser()
         Window(
             onCloseRequest = ::exitApplication,
             title = "Lirih",
@@ -28,6 +31,12 @@ fun main() =
                 isCaptureShortcut
             },
         ) {
-            LirihApp(clipboard = security, storage = storage)
+            LirihApp(
+                clipboard = security,
+                storage = storage,
+                qrEncoder = ZxingQrMatrixEncoder,
+                whatsAppParser = whatsAppParser,
+                nowMsProvider = System::currentTimeMillis,
+            )
         }
     }

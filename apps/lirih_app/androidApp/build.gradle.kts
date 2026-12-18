@@ -42,6 +42,7 @@ kotlin {
 dependencies {
     implementation(project(":apps:lirih_app:composeApp"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(libs.androidx.compose.material3)
     implementation(libs.kotlinx.serialization.json)
 }
