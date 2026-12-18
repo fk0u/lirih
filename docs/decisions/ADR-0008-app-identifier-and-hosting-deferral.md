@@ -9,9 +9,9 @@
 
 Scaffolding `apps/lirih_app` requires an organization / Android application ID, and `deploy/.env.example` requires a domain placeholder. Hosted cloud provider and region selection (which affects UU PDP 27/2022 cross-border transfer consent) is only required when preparing the hosted beta in Phase 6.
 
-## Decision
+## Decision (Amended 2026-12-18)
 
-1. **Application ID / Organization:** `id.biz.litexly.lirih` (Android `applicationId` and Kotlin base package `id.biz.litexly.lirih`).
+1. **Application ID / Bundle ID:** `tech.kousozo.lirih` (Android `applicationId` and macOS/iOS `bundleID`; updated from `id.biz.litexly.lirih` per Ghani's request on 2026-12-18. Internal Kotlin source packages remain `id.biz.litexly.lirih` to avoid noisy refactor churn).
 2. **Hosted domain:** Undecided for now; keep placeholder (`notes.example.com`) in `deploy/.env.example`.
 3. **Hosted provider & region:** Deferred until Phase 6.
 

@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- I-17: Exclude local database and wrapped keys from OS cloud backups -->
     <!-- I-11: No deep-link / VIEW intent filters for pairing -->
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
+        android:usesCleartextTraffic="false"
         android:label="Lirih"
         android:supportsRtl="true">
         <activity

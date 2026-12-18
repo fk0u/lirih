@@ -53,6 +53,11 @@ import androidx.compose.ui.unit.dp
 import id.biz.litexly.lirih.app.core.security.AppLockReducer
 import id.biz.litexly.lirih.app.core.security.AppLockState
 import id.biz.litexly.lirih.app.core.security.AutoLockTimeout
+import id.biz.litexly.lirih.app.core.storage.InMemoryVaultStorage
+import id.biz.litexly.lirih.app.core.storage.LocalVaultStorage
+import id.biz.litexly.lirih.app.core.storage.PersistedVaultSnapshot
+import id.biz.litexly.lirih.app.core.storage.toBubble
+import id.biz.litexly.lirih.app.core.storage.toPersisted
 import id.biz.litexly.lirih.app.core.theme.LirihMonoTextStyle
 import id.biz.litexly.lirih.app.core.theme.LirihMotion
 import id.biz.litexly.lirih.app.core.theme.LirihTheme
@@ -89,12 +94,24 @@ fun LirihApp(
     sharedInitialText: String? = null,
     clipboard: SensitiveClipboard = NoOpPlatformSecurity,
     screenProtection: ScreenProtectionController = NoOpPlatformSecurity,
+    storage: LocalVaultStorage = InMemoryVaultStorage,
 ) {
     LirihTheme {
-        var destination by remember { mutableStateOf(AppDestination.ONBOARDING) }
+        val initialSnapshot = remember { storage.loadSnapshot() }
+        var destination by remember {
+            mutableStateOf(
+                if (initialSnapshot != null) AppDestination.LOCKED else AppDestination.ONBOARDING,
+            )
+        }
         var lockState by remember { mutableStateOf(AppLockState()) }
         var notesState by remember {
-            mutableStateOf(NotesUiState(composerText = sharedInitialText.orEmpty()))
+            mutableStateOf(
+                NotesUiState(
+                    notes = initialSnapshot?.notes?.map { it.toBubble() }.orEmpty(),
+                    recoveryKeyBackedUp = initialSnapshot?.recoveryKeyBackedUp == true,
+                    composerText = sharedInitialText.orEmpty(),
+                ),
+            )
         }
         var pairingState by remember { mutableStateOf(PairingUiState()) }
         var settingsState by remember { mutableStateOf(SettingsUiState()) }
@@ -124,6 +141,7 @@ fun LirihApp(
                     OnboardingScreen(
                         onFinish = {
                             lockState = AppLockReducer.onPinUnlockSuccess(lockState, 1L, 1)
+                            storage.saveSnapshot(PersistedVaultSnapshot())
                             destination = AppDestination.NOTES
                         },
                     )
@@ -144,6 +162,17 @@ fun LirihApp(
                         onIntent = { intent ->
                             val (next, effect) = NotesReducer.reduce(notesState, intent)
                             notesState = next
+                            if (intent is NotesIntent.SendNote ||
+                                intent is NotesIntent.MarkSynced ||
+                                intent is NotesIntent.DismissRecoveryNudge
+                            ) {
+                                storage.saveSnapshot(
+                                    PersistedVaultSnapshot(
+                                        recoveryKeyBackedUp = next.recoveryKeyBackedUp,
+                                        notes = next.notes.map { it.toPersisted() },
+                                    ),
+                                )
+                            }
                             when (effect) {
                                 is NotesEffect.CopyToSensitiveClipboard -> {
                                     clipboard.copySensitive(effect.text, settingsState.clipboardAutoClearEnabled)

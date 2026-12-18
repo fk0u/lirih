@@ -1,3 +1,4 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -22,10 +23,24 @@ dependencies {
     implementation(project(":apps:lirih_app:composeApp"))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
+    implementation(libs.kotlinx.serialization.json)
 }
 
 compose.desktop {
     application {
         mainClass = "id.biz.litexly.lirih.desktop.MainKt"
+
+        nativeDistributions {
+            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            packageName = "Lirih"
+            packageVersion = "1.0.0"
+            description = "End-to-end encrypted notes to yourself"
+            vendor = "Kousozo"
+            modules("java.instrument", "java.logging", "java.naming", "java.net.http", "java.sql", "jdk.unsupported")
+
+            macOS {
+                bundleID = "tech.kousozo.lirih"
+            }
+        }
     }
 }

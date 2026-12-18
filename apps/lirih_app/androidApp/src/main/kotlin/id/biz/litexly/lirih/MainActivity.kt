@@ -13,12 +13,15 @@ class MainActivity : ComponentActivity() {
         // I-17: FLAG_SECURE enabled by default (user-toggleable in Settings)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val security = AndroidSecurityHelpers(this)
+        val keystore = AndroidHardwareKeystore(this)
+        val storage = AndroidEncryptedVaultStorage(this, keystore)
         val sharedText = extractSafeSharedText(intent)
         setContent {
             LirihApp(
                 sharedInitialText = sharedText,
                 clipboard = security,
                 screenProtection = security,
+                storage = storage,
             )
         }
     }

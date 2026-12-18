@@ -29,6 +29,8 @@ All toolchain and dependency versions pinned in Phase 0. Do not upgrade major ve
 | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | `1.11.0` | Structured concurrency for sync & async I/O |
 | `org.jetbrains.kotlinx:kotlinx-serialization-json` | `1.13.0` | Golden vector JSON parsing & internal UI/domain models (wire format is hand-specified binary per ADR-0006) |
 | `com.diffplug.spotless` | `8.12.0` | Formatting gate (`ktlint` `1.8.0`) |
+| `io.ktor:ktor-client-core` | `3.6.3` | Multiplatform HTTP client for `HttpSyncTransport` (approved by Ghani) |
+| `io.ktor:ktor-client-okhttp` | `3.6.3` | OkHttp engine for Android & JVM Desktop |
 | `com.goterl:lazysodium-java` | `5.2.0` | Official C `libsodium` native bindings for JVM behind `SodiumCrypto` (I-3, ADR-0009; approved by Ghani) |
 | `net.java.dev.jna:jna` | `5.19.1` | Native bridge required by `lazysodium-java` |
 | `net.zetetic:sqlcipher-android` | `4.21.0` | Planned Phase 4: encrypted local SQLite + FTS5 on Android |

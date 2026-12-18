@@ -15,11 +15,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "id.biz.litexly.lirih"
+        applicationId = "tech.kousozo.lirih"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.1.0-dev"
     }
 
     compileOptions {
@@ -43,4 +43,5 @@ dependencies {
     implementation(project(":apps:lirih_app:composeApp"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.kotlinx.serialization.json)
 }
