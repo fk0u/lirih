@@ -115,6 +115,8 @@ fun LirihApp(
     biometric: BiometricAuthenticator = UnavailableBiometricAuthenticator,
     qrEncoder: QrMatrixEncoder = FallbackQrMatrixEncoder,
     whatsAppParser: WhatsAppImportParser = UnavailableWhatsAppImportParser,
+    nowMsProvider: () -> Long = { 1L },
+    bootCountProvider: () -> Int = { 1 },
 ) {
     LirihTheme {
         val initialSnapshot = remember { storage.loadSnapshot() }
@@ -178,7 +180,7 @@ fun LirihApp(
                 AppDestination.ONBOARDING -> {
                     OnboardingScreen(
                         onFinish = {
-                            lockState = AppLockReducer.onPinUnlockSuccess(lockState, 1L, 1)
+                            lockState = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
                             persistSnapshot()
                             destination = AppDestination.NOTES
                         },
@@ -190,7 +192,7 @@ fun LirihApp(
                         biometric = biometric,
                         errorMessage = unlockError,
                         onUnlocked = {
-                            lockState = AppLockReducer.onPinUnlockSuccess(lockState, 2L, 1)
+                            lockState = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
                             unlockError = null
                             destination = AppDestination.NOTES
                         },
@@ -199,7 +201,12 @@ fun LirihApp(
                                 title = "Unlock Lirih",
                                 subtitle = "Verify your identity to access your encrypted vault",
                                 onSuccess = {
-                                    val next = AppLockReducer.onBiometricSuccess(lockState, nowMs = 3L, currentBootCount = 1)
+                                    val next =
+                                        AppLockReducer.onBiometricSuccess(
+                                            lockState,
+                                            nowMs = nowMsProvider(),
+                                            currentBootCount = bootCountProvider(),
+                                        )
                                     lockState = next
                                     if (!next.isLocked) {
                                         unlockError = null
@@ -220,6 +227,7 @@ fun LirihApp(
                 AppDestination.NOTES -> {
                     NotesScreen(
                         state = notesState,
+                        nowMsProvider = nowMsProvider,
                         onIntent = { intent ->
                             val (next, effect) = NotesReducer.reduce(notesState, intent)
                             notesState = next
@@ -480,6 +488,7 @@ private fun UnlockScreen(
 @Composable
 private fun NotesScreen(
     state: NotesUiState,
+    nowMsProvider: () -> Long,
     onIntent: (NotesIntent) -> Unit,
     onNavigate: (AppDestination) -> Unit,
 ) {
@@ -550,7 +559,7 @@ private fun NotesScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
-                    onClick = { onIntent(NotesIntent.SendNote(nowMs = state.notes.size.toLong() + 1L)) },
+                    onClick = { onIntent(NotesIntent.SendNote(nowMs = nowMsProvider())) },
                     modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Send encrypted note" },
                 ) {
                     Text("Send")
