@@ -18,6 +18,7 @@ data class PersistedNote(
     val createdAtMs: Long,
     val synced: Boolean,
     val hasPhoto: Boolean = false,
+    val folder: String = "",
 )
 
 @Serializable
@@ -44,6 +45,7 @@ data class PersistedVaultSnapshot(
     val notificationPreviewEnabled: Boolean = false,
     val clipboardAutoClearEnabled: Boolean = true,
     val autoLockTimeoutName: String = "ONE_MINUTE",
+    val darkModeEnabled: Boolean = false,
     val devices: List<PersistedDevice> = emptyList(),
 )
 
@@ -106,7 +108,7 @@ object EncryptedSnapshotCodec {
 }
 
 fun NoteBubbleItem.toPersisted(): PersistedNote =
-    PersistedNote(id, body, createdAtMs, syncStatus == NoteSyncStatus.SYNCED_CHECK, hasPhotoAttachment)
+    PersistedNote(id, body, createdAtMs, syncStatus == NoteSyncStatus.SYNCED_CHECK, hasPhotoAttachment, folder)
 
 fun PersistedNote.toBubble(): NoteBubbleItem =
     NoteBubbleItem(
@@ -115,6 +117,7 @@ fun PersistedNote.toBubble(): NoteBubbleItem =
         createdAtMs = createdAtMs,
         syncStatus = if (synced) NoteSyncStatus.SYNCED_CHECK else NoteSyncStatus.PENDING_CLOCK,
         hasPhotoAttachment = hasPhoto,
+        folder = folder,
     )
 
 fun DeviceListItem.toPersisted(): PersistedDevice =

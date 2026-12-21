@@ -93,15 +93,19 @@ import id.biz.litexly.lirih.app.core.ui.LirihOrb
 import id.biz.litexly.lirih.app.core.ui.LirihShareIcon
 import id.biz.litexly.lirih.app.core.ui.MetadataChip
 import id.biz.litexly.lirih.app.core.ui.SubScreenHeader
+import id.biz.litexly.lirih.app.core.ui.VaultInsightsCard
 import id.biz.litexly.lirih.app.feature.devices.presentation.DeviceListItem
 import id.biz.litexly.lirih.app.feature.devices.presentation.DevicesUiState
 import id.biz.litexly.lirih.app.feature.devices.presentation.SettingsUiState
+import id.biz.litexly.lirih.app.feature.importwa.domain.LocalNoteClassifier
 import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaIntent
 import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaParseOutcome
 import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaReducer
 import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaScreen
 import id.biz.litexly.lirih.app.feature.importwa.presentation.ImportWaUiState
+import id.biz.litexly.lirih.app.feature.importwa.presentation.UnavailableWhatsAppFilePicker
 import id.biz.litexly.lirih.app.feature.importwa.presentation.UnavailableWhatsAppImportParser
+import id.biz.litexly.lirih.app.feature.importwa.presentation.WhatsAppFilePicker
 import id.biz.litexly.lirih.app.feature.importwa.presentation.WhatsAppImportParser
 import id.biz.litexly.lirih.app.feature.notes.presentation.NoteBubbleItem
 import id.biz.litexly.lirih.app.feature.notes.presentation.NoteSyncStatus
@@ -158,19 +162,30 @@ fun LirihApp(
     biometric: BiometricAuthenticator = UnavailableBiometricAuthenticator,
     qrEncoder: QrMatrixEncoder = FallbackQrMatrixEncoder,
     whatsAppParser: WhatsAppImportParser = UnavailableWhatsAppImportParser,
+    whatsAppFilePicker: WhatsAppFilePicker = UnavailableWhatsAppFilePicker,
     platformCrypto: VaultPlatformCrypto = TestFallbackVaultCrypto,
     nowMsProvider: () -> Long = { 1L },
     bootCountProvider: () -> Int = { 1 },
     appInBackground: Boolean = false,
 ) {
-    LirihTheme {
+    val initialSnapshot = remember { storage.loadSnapshot() }
+    var settingsState by remember {
+        mutableStateOf(
+            SettingsUiState(
+                screenshotProtectionEnabled = initialSnapshot?.screenshotProtectionEnabled ?: true,
+                notificationPreviewEnabled = initialSnapshot?.notificationPreviewEnabled ?: false,
+                clipboardAutoClearEnabled = initialSnapshot?.clipboardAutoClearEnabled ?: true,
+                autoLockTimeout =
+                    AutoLockTimeout.entries.firstOrNull { it.name == initialSnapshot?.autoLockTimeoutName }
+                        ?: AutoLockTimeout.ONE_MINUTE,
+                darkModeEnabled = initialSnapshot?.darkModeEnabled ?: false,
+            ),
+        )
+    }
+    // Always default to Light Mode even when device is in dark mode (explicit opt-in in Settings)
+    LirihTheme(darkTheme = settingsState.darkModeEnabled) {
         val coroutineScope = rememberCoroutineScope()
-        val initialSnapshot = remember { storage.loadSnapshot() }
-        val restoredAutoLock =
-            remember(initialSnapshot) {
-                AutoLockTimeout.entries.firstOrNull { it.name == initialSnapshot?.autoLockTimeoutName }
-                    ?: AutoLockTimeout.ONE_MINUTE
-            }
+        val restoredAutoLock = settingsState.autoLockTimeout
 
         var destination by remember {
             mutableStateOf(
@@ -182,6 +197,7 @@ fun LirihApp(
         var recoveryEntropyHex by remember { mutableStateOf(initialSnapshot?.recoveryEntropyHex.orEmpty()) }
         var activeNoteId by remember { mutableStateOf<String?>(null) }
         var activeFolder by remember { mutableStateOf(NoteFolderFilter.ALL) }
+        var activeSmartFolder by remember { mutableStateOf<String?>(null) }
         var lockState by remember {
             mutableStateOf(
                 AppLockState(
@@ -206,22 +222,14 @@ fun LirihApp(
         var pairingState by remember { mutableStateOf(PairingUiState()) }
         var pendingPeerName by remember { mutableStateOf("Paired device") }
         var recoveryState by remember { mutableStateOf(RecoveryUiState()) }
-        var settingsState by remember {
-            mutableStateOf(
-                SettingsUiState(
-                    screenshotProtectionEnabled = initialSnapshot?.screenshotProtectionEnabled ?: true,
-                    notificationPreviewEnabled = initialSnapshot?.notificationPreviewEnabled ?: false,
-                    clipboardAutoClearEnabled = initialSnapshot?.clipboardAutoClearEnabled ?: true,
-                    autoLockTimeout = restoredAutoLock,
-                ),
-            )
-        }
         var serverUrl by remember { mutableStateOf(initialSnapshot?.serverUrl.orEmpty()) }
         var syncStatusMessage by remember { mutableStateOf<String?>(null) }
         var onboardingError by remember { mutableStateOf<String?>(null) }
         var unlockError by remember { mutableStateOf<String?>(null) }
         var importState by remember { mutableStateOf(ImportWaUiState()) }
         var importError by remember { mutableStateOf<String?>(null) }
+        var importFileName by remember { mutableStateOf<String?>(null) }
+        var importFolderBreakdown by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
         var pendingImportBodies by remember { mutableStateOf<List<String>>(emptyList()) }
         var devicesState by remember {
             val restored = initialSnapshot?.devices?.map { it.toListItem() }.orEmpty()
@@ -289,6 +297,7 @@ fun LirihApp(
                         notificationPreviewEnabled = nextSettings.notificationPreviewEnabled,
                         clipboardAutoClearEnabled = nextSettings.clipboardAutoClearEnabled,
                         autoLockTimeoutName = nextSettings.autoLockTimeout.name,
+                        darkModeEnabled = nextSettings.darkModeEnabled,
                         devices = nextDevices.devices.map { it.toPersisted() },
                     ),
                 )
@@ -329,14 +338,43 @@ fun LirihApp(
         }
 
         fun dispatchNoteIntent(intent: NotesIntent) {
-            val (next, effect) = NotesReducer.reduce(notesState, intent)
+            val classifiedIntent =
+                when (intent) {
+                    is NotesIntent.SendNote -> {
+                        if (intent.folder.isBlank()) {
+                            intent.copy(folder = LocalNoteClassifier.classify(notesState.composerText))
+                        } else {
+                            intent
+                        }
+                    }
+
+                    else -> {
+                        intent
+                    }
+                }
+            val (reduced, effect) = NotesReducer.reduce(notesState, classifiedIntent)
+            val next =
+                if (classifiedIntent is NotesIntent.EditNote) {
+                    reduced.copy(
+                        notes =
+                            reduced.notes.map { n ->
+                                if (n.id == classifiedIntent.noteId) {
+                                    n.copy(folder = LocalNoteClassifier.classify(n.body))
+                                } else {
+                                    n
+                                }
+                            },
+                    )
+                } else {
+                    reduced
+                }
             notesState = next
-            if (intent is NotesIntent.SendNote ||
-                intent is NotesIntent.EditNote ||
-                intent is NotesIntent.DeleteNote ||
-                intent is NotesIntent.MarkSynced ||
-                intent is NotesIntent.MarkAllSynced ||
-                intent is NotesIntent.DismissRecoveryNudge
+            if (classifiedIntent is NotesIntent.SendNote ||
+                classifiedIntent is NotesIntent.EditNote ||
+                classifiedIntent is NotesIntent.DeleteNote ||
+                classifiedIntent is NotesIntent.MarkSynced ||
+                classifiedIntent is NotesIntent.MarkAllSynced ||
+                classifiedIntent is NotesIntent.DismissRecoveryNudge
             ) {
                 val err = persistSnapshot(nextNotes = next)
                 if (err != null) syncStatusMessage = err
@@ -441,9 +479,11 @@ fun LirihApp(
                     HomeNotesScreen(
                         state = notesState,
                         activeFolder = activeFolder,
+                        activeSmartFolder = activeSmartFolder,
                         serverUrl = serverUrl,
                         syncStatusMessage = syncStatusMessage,
                         onSelectFolder = { activeFolder = it },
+                        onSelectSmartFolder = { activeSmartFolder = it },
                         onOpenNote = { note ->
                             activeNoteId = note.id
                             destination = AppDestination.NOTE_EDITOR
@@ -658,6 +698,11 @@ fun LirihApp(
                             settingsState = next
                             persistSnapshot(nextSettings = next)
                         },
+                        onToggleDarkMode = { enabled ->
+                            val next = settingsState.copy(darkModeEnabled = enabled)
+                            settingsState = next
+                            persistSnapshot(nextSettings = next)
+                        },
                         onLockNow = {
                             lockState = lockState.copy(isLocked = true)
                             unlockError = null
@@ -672,6 +717,17 @@ fun LirihApp(
                     ImportWaScreen(
                         state = importState,
                         errorMessage = importError,
+                        folderBreakdown = importFolderBreakdown,
+                        selectedFileName = importFileName,
+                        onPickFile = { onLoaded, onError ->
+                            whatsAppFilePicker.pick(
+                                onLoaded = { name, raw ->
+                                    importFileName = name
+                                    onLoaded(name, raw)
+                                },
+                                onError = onError,
+                            )
+                        },
                         onParse = { rawText, forcedOrder ->
                             importError = null
                             if (forcedOrder != null) {
@@ -681,6 +737,7 @@ fun LirihApp(
                             when (val outcome = whatsAppParser.parse(rawText, preferDayFirst)) {
                                 is ImportWaParseOutcome.AmbiguousDate -> {
                                     pendingImportBodies = emptyList()
+                                    importFolderBreakdown = emptyMap()
                                     importState =
                                         ImportWaReducer.reduce(
                                             importState,
@@ -690,6 +747,7 @@ fun LirihApp(
 
                                 is ImportWaParseOutcome.Ready -> {
                                     pendingImportBodies = outcome.bodies
+                                    importFolderBreakdown = LocalNoteClassifier.breakdown(outcome.bodies)
                                     importState =
                                         ImportWaReducer.reduce(
                                             importState,
@@ -703,6 +761,7 @@ fun LirihApp(
 
                                 is ImportWaParseOutcome.Error -> {
                                     pendingImportBodies = emptyList()
+                                    importFolderBreakdown = emptyMap()
                                     importError = outcome.message
                                 }
                             }
@@ -720,17 +779,22 @@ fun LirihApp(
                                         body = body,
                                         createdAtMs = now + idx,
                                         syncStatus = NoteSyncStatus.PENDING_CLOCK,
+                                        folder = LocalNoteClassifier.classify(body),
                                     )
                                 }
                             val nextNotes = notesState.copy(notes = notesState.notes + importedItems)
                             notesState = nextNotes
                             persistSnapshot(nextNotes = nextNotes)
                             pendingImportBodies = emptyList()
+                            importFolderBreakdown = emptyMap()
+                            importFileName = null
                             importState = ImportWaReducer.reduce(importState, ImportWaIntent.CompletedAndCacheCleared)
                         },
                         onBack = {
                             importState = ImportWaUiState()
                             importError = null
+                            importFileName = null
+                            importFolderBreakdown = emptyMap()
                             pendingImportBodies = emptyList()
                             destination = AppDestination.NOTES
                         },
@@ -889,9 +953,11 @@ private fun UnlockScreen(
 private fun HomeNotesScreen(
     state: NotesUiState,
     activeFolder: NoteFolderFilter,
+    activeSmartFolder: String?,
     serverUrl: String,
     syncStatusMessage: String?,
     onSelectFolder: (NoteFolderFilter) -> Unit,
+    onSelectSmartFolder: (String?) -> Unit,
     onOpenNote: (NoteBubbleItem) -> Unit,
     onNewNote: () -> Unit,
     onSyncNow: () -> Unit,
@@ -904,11 +970,31 @@ private fun HomeNotesScreen(
     val ext = LocalLirihColors.current
     val pendingCount = state.notes.count { it.syncStatus == NoteSyncStatus.PENDING_CLOCK }
     val syncedCount = state.notes.count { it.syncStatus == NoteSyncStatus.SYNCED_CHECK }
+    val smartFolderCounts =
+        remember(state.notes) {
+            val counts = LinkedHashMap<String, Int>()
+            state.notes.forEach { n ->
+                val f = n.folder.ifBlank { LocalNoteClassifier.classify(n.body) }
+                counts[f] = (counts[f] ?: 0) + 1
+            }
+            counts.entries.sortedByDescending { it.value }.associate { it.key to it.value }
+        }
+    val activityBars =
+        remember(state.notes) {
+            val buckets = IntArray(7)
+            state.notes.forEachIndexed { idx, _ -> buckets[idx % 7]++ }
+            buckets.toList()
+        }
     val folderNotes =
-        when (activeFolder) {
-            NoteFolderFilter.ALL -> state.visibleNotes
-            NoteFolderFilter.PENDING -> state.visibleNotes.filter { it.syncStatus == NoteSyncStatus.PENDING_CLOCK }
-            NoteFolderFilter.SYNCED -> state.visibleNotes.filter { it.syncStatus == NoteSyncStatus.SYNCED_CHECK }
+        state.visibleNotes.filter { note ->
+            val matchesSync =
+                when (activeFolder) {
+                    NoteFolderFilter.ALL -> true
+                    NoteFolderFilter.PENDING -> note.syncStatus == NoteSyncStatus.PENDING_CLOCK
+                    NoteFolderFilter.SYNCED -> note.syncStatus == NoteSyncStatus.SYNCED_CHECK
+                }
+            val noteFolder = note.folder.ifBlank { LocalNoteClassifier.classify(note.body) }
+            matchesSync && (activeSmartFolder == null || noteFolder == activeSmartFolder)
         }
     val orderedNotes = folderNotes.asReversed()
     val leftCol = orderedNotes.filterIndexed { i, _ -> i % 2 == 0 }
@@ -1085,6 +1171,16 @@ private fun HomeNotesScreen(
                 }
             }
 
+            // Interactive animated Vault Insights graph card
+            item(key = "insights-card") {
+                VaultInsightsCard(
+                    folderCounts = smartFolderCounts,
+                    selectedFolder = activeSmartFolder,
+                    activityBars = activityBars,
+                    onSelectFolder = onSelectSmartFolder,
+                )
+            }
+
             // Two-column bento cards matching reference #1
             if (orderedNotes.isEmpty()) {
                 item(key = "empty-bento") {
@@ -1249,16 +1345,27 @@ private fun BentoNoteCard(
                 }
             }
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) "✓ Synced" else "◷ Pending",
-                style = MaterialTheme.typography.labelSmall,
-                color =
-                    if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) {
-                        ext.success
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                    },
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = note.folder.ifBlank { LocalNoteClassifier.classify(note.body) },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+                Text(
+                    text = if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) "✓ Synced" else "◷ Pending",
+                    style = MaterialTheme.typography.labelSmall,
+                    color =
+                        if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) {
+                            ext.success
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        },
+                )
+            }
         }
     }
 }
@@ -1969,6 +2076,7 @@ private fun SettingsScreen(
     onSelectAutoLock: (AutoLockTimeout) -> Unit,
     onToggleNotifPreview: (Boolean) -> Unit,
     onToggleClipboardClear: (Boolean) -> Unit,
+    onToggleDarkMode: (Boolean) -> Unit,
     onLockNow: () -> Unit,
     onHome: () -> Unit,
     onOrbClick: () -> Unit,
@@ -1994,6 +2102,7 @@ private fun SettingsScreen(
                     SettingsSwitchRow("Block screenshots (FLAG_SECURE)", state.screenshotProtectionEnabled, onToggleScreenshotProtection)
                     SettingsSwitchRow("Notification content preview", state.notificationPreviewEnabled, onToggleNotifPreview)
                     SettingsSwitchRow("Sensitive clipboard auto-clear", state.clipboardAutoClearEnabled, onToggleClipboardClear)
+                    SettingsSwitchRow("Dark mode (default: Light)", state.darkModeEnabled, onToggleDarkMode)
                 }
             }
             HairlineCard(modifier = Modifier.fillMaxWidth()) {

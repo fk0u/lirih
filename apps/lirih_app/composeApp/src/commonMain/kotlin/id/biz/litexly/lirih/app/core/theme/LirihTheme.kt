@@ -2,7 +2,6 @@ package id.biz.litexly.lirih.app.core.theme
 
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -246,7 +245,7 @@ val LirihMonoTextStyle =
 
 @Composable
 fun LirihTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) LirihDarkColorScheme else LirihLightColorScheme

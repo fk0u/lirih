@@ -16,6 +16,7 @@ data class NoteBubbleItem(
     val createdAtMs: Long,
     val syncStatus: NoteSyncStatus,
     val hasPhotoAttachment: Boolean = false,
+    val folder: String = "",
 )
 
 data class NewDeviceBanner(
@@ -58,6 +59,7 @@ sealed interface NotesIntent : UiIntent {
     data class SendNote(
         val nowMs: Long,
         val hasPhoto: Boolean = false,
+        val folder: String = "",
     ) : NotesIntent
 
     data class MarkSynced(
@@ -126,6 +128,7 @@ object NotesReducer {
                             createdAtMs = intent.nowMs,
                             syncStatus = NoteSyncStatus.PENDING_CLOCK,
                             hasPhotoAttachment = intent.hasPhoto,
+                            folder = intent.folder,
                         )
                     state.copy(
                         notes = state.notes + item,

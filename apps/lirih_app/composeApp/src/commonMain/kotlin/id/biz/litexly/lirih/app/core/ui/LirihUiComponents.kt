@@ -1,5 +1,15 @@
 package id.biz.litexly.lirih.app.core.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,6 +32,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -99,17 +114,40 @@ fun CircleIconButton(
     }
 }
 
-/** Glossy layered blue wave orb inspired by the reference center action button. */
+/** Glossy layered blue wave orb with gentle living wave animation. */
 @Composable
 fun LirihOrb(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalLirihColors.current
+    val infinite = rememberInfiniteTransition(label = "lirih-orb")
+    val waveShift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = 4800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+        label = "orb-wave",
+    )
+    val pulse by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.04f,
+        animationSpec =
+            infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+        label = "orb-pulse",
+    )
+
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
         val r = minOf(w, h) / 2f
+        val drift = kotlin.math.sin(waveShift * 2.0 * kotlin.math.PI).toFloat() * 0.14f
         val circlePath =
             Path().apply {
                 addOval(
@@ -128,8 +166,15 @@ fun LirihOrb(
             )
             val wave1 =
                 Path().apply {
-                    moveTo(-w * 0.1f, h * 0.62f)
-                    cubicTo(w * 0.25f, h * 0.20f, w * 0.58f, h * 0.85f, w * 1.1f, h * 0.36f)
+                    moveTo(-w * 0.1f, h * (0.60f + drift))
+                    cubicTo(
+                        w * 0.25f,
+                        h * (0.18f - drift),
+                        w * 0.58f,
+                        h * (0.86f + drift),
+                        w * 1.1f,
+                        h * (0.36f - drift * 0.7f),
+                    )
                     lineTo(w * 1.1f, h * 1.1f)
                     lineTo(-w * 0.1f, h * 1.1f)
                     close()
@@ -143,8 +188,15 @@ fun LirihOrb(
             )
             val wave2 =
                 Path().apply {
-                    moveTo(-w * 0.1f, h * 0.34f)
-                    cubicTo(w * 0.32f, h * 0.08f, w * 0.55f, h * 0.72f, w * 1.1f, h * 0.58f)
+                    moveTo(-w * 0.1f, h * (0.34f - drift * 0.8f))
+                    cubicTo(
+                        w * 0.32f,
+                        h * (0.08f + drift),
+                        w * 0.55f,
+                        h * (0.72f - drift),
+                        w * 1.1f,
+                        h * (0.56f + drift * 0.6f),
+                    )
                     lineTo(w * 1.1f, -h * 0.1f)
                     lineTo(-w * 0.1f, -h * 0.1f)
                     close()
@@ -153,17 +205,173 @@ fun LirihOrb(
                 path = wave2,
                 brush =
                     Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.65f), ext.orbMid.copy(alpha = 0.15f)),
-                        center = Offset(w * 0.35f, h * 0.22f),
-                        radius = r * 1.2f,
+                        colors = listOf(Color.White.copy(alpha = 0.68f), ext.orbMid.copy(alpha = 0.12f)),
+                        center = Offset(w * (0.35f + drift * 0.4f), h * 0.22f),
+                        radius = r * 1.2f * pulse,
                     ),
             )
             // Soft inner specular rim
             drawCircle(
-                color = Color.White.copy(alpha = 0.35f),
+                color = Color.White.copy(alpha = 0.36f),
                 radius = r * 0.94f,
                 style = Stroke(width = w * 0.04f),
             )
+        }
+    }
+}
+
+/**
+ * Interactive animated Vault Insights card with:
+ * - Spring-animated activity bar graph (7 buckets)
+ * - Tappable animated smart-folder distribution bars (filters Home grid)
+ */
+@Composable
+fun VaultInsightsCard(
+    folderCounts: Map<String, Int>,
+    selectedFolder: String?,
+    activityBars: List<Int>,
+    onSelectFolder: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val ext = LocalLirihColors.current
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+
+    val totalNotes = folderCounts.values.sum()
+    val maxBar = (activityBars.maxOrNull() ?: 1).coerceAtLeast(1)
+    val maxFolder = (folderCounts.values.maxOrNull() ?: 1).coerceAtLeast(1)
+    val palette =
+        listOf(
+            Color(0xFF2F7CF6),
+            Color(0xFF1E9E63),
+            Color(0xFF7B61FF),
+            Color(0xFFE07B39),
+            Color(0xFF0EA5E9),
+            Color(0xFFEC4899),
+            Color(0xFF64748B),
+        )
+
+    HairlineCard(backgroundColor = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text("Vault Insights", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "$totalNotes notes across ${folderCounts.size} smart folders",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (selectedFolder != null) {
+                    Text(
+                        text = "Clear filter",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onSelectFolder(null) }.padding(6.dp),
+                    )
+                }
+            }
+
+            // Animated 7-bucket activity sparkbars
+            Row(
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                activityBars.forEachIndexed { idx, value ->
+                    val target = if (revealed) (value.toFloat() / maxBar.toFloat()).coerceIn(0.14f, 1f) else 0.05f
+                    val animatedHeight by animateFloatAsState(
+                        targetValue = target,
+                        animationSpec =
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessLow,
+                            ),
+                        label = "activity-bar-$idx",
+                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .height((50f * animatedHeight).dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (idx == activityBars.lastIndex) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
+                                    },
+                                ),
+                    )
+                }
+            }
+
+            // Animated tappable smart-folder distribution bars
+            if (folderCounts.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    folderCounts.entries.take(5).forEachIndexed { idx, (folder, count) ->
+                        val isSelected = selectedFolder == folder
+                        val target = if (revealed) (count.toFloat() / maxFolder.toFloat()).coerceIn(0.08f, 1f) else 0f
+                        val animFrac by animateFloatAsState(
+                            targetValue = target,
+                            animationSpec =
+                                tween(
+                                    durationMillis = 520 + (idx * 90),
+                                    easing = FastOutSlowInEasing,
+                                ),
+                            label = "folder-bar-$folder",
+                        )
+                        val barColor = palette[idx % palette.size]
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) ext.ambientBlue else Color.Transparent)
+                                    .clickable { onSelectFolder(if (isSelected) null else folder) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = folder,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "$count",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(ext.cardMuted),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth(animFrac)
+                                            .height(6.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(barColor),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

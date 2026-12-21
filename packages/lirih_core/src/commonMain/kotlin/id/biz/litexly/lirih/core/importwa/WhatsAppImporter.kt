@@ -44,13 +44,13 @@ public sealed interface WhatsAppParseResult {
 public object WhatsAppImporter {
     private const val LABEL_WA_DEDUP: String = "lirih/v1/wa-dedup"
 
-    // Matches iOS: [29.01.18, 23:33:00] ... or [1/29/2018, 11:33:00 PM] ...
+    // Matches iOS: [29.01.18, 23:33:00] ... or [13/05/25 20.41.00] ...
     private val IOS_LINE =
-        Regex("""^\[(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm])?)]\s*(.*)$""")
+        Regex("""^\[(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:,\s*|\s+)(\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s*[APap][Mm])?)]\s*(.*)$""")
 
-    // Matches Android: 29.01.18, 23:33 - ... or 1/29/2018, 11:33 PM - ...
+    // Matches Android: 29.01.18, 23:33 - ... or Indonesian: 13/05/25 20.41 - ...
     private val ANDROID_LINE =
-        Regex("""^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm])?)\s*-\s*(.*)$""")
+        Regex("""^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:,\s*|\s+)(\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s*[APap][Mm])?)\s*-\s*(.*)$""")
 
     private val MEDIA_OMITTED_MARKERS =
         setOf(
@@ -195,7 +195,8 @@ public object WhatsAppImporter {
     ): String {
         val m = month.toString().padStart(2, '0')
         val d = day.toString().padStart(2, '0')
-        return "$year-$m-${d}T$timeStr"
+        val normalizedTime = timeStr.replace('.', ':')
+        return "$year-$m-${d}T$normalizedTime"
     }
 
     private fun computeDedupKey(
