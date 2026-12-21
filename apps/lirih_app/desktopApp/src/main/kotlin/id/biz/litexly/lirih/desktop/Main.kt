@@ -10,6 +10,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import id.biz.litexly.lirih.app.LirihApp
+import id.biz.litexly.lirih.app.ai.FileBackedLocalAiModelManager
 import id.biz.litexly.lirih.app.feature.importwa.presentation.DesktopWhatsAppImportParser
 import id.biz.litexly.lirih.app.feature.importwa.presentation.WhatsAppFilePicker
 import id.biz.litexly.lirih.app.feature.importwa.presentation.ZipChatExtractor
@@ -24,6 +25,7 @@ fun main() =
         val security = DesktopSecurityHelpers()
         val storage = DesktopEncryptedVaultStorage(DesktopHardwareKeystore())
         val whatsAppParser = DesktopWhatsAppImportParser()
+        val modelManager = FileBackedLocalAiModelManager(File(System.getProperty("user.home"), ".lirih/ai_models"))
         val whatsAppFilePicker =
             WhatsAppFilePicker { onLoaded, onError ->
                 try {
@@ -70,6 +72,7 @@ fun main() =
                 qrEncoder = ZxingQrMatrixEncoder,
                 whatsAppParser = whatsAppParser,
                 whatsAppFilePicker = whatsAppFilePicker,
+                modelManager = modelManager,
                 platformCrypto = DesktopVaultPlatformCrypto,
                 nowMsProvider = System::currentTimeMillis,
             )

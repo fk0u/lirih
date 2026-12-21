@@ -74,6 +74,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.biz.litexly.lirih.app.ai.HeuristicLocalAiEngine
 import id.biz.litexly.lirih.app.ai.LocalAiEngine
+import id.biz.litexly.lirih.app.ai.LocalAiModelManager
+import id.biz.litexly.lirih.app.ai.LocalAiSettingsCard
+import id.biz.litexly.lirih.app.ai.LocalNlpTopicEngine
+import id.biz.litexly.lirih.app.ai.NoOpLocalAiModelManager
 import id.biz.litexly.lirih.app.core.security.AppLockReducer
 import id.biz.litexly.lirih.app.core.security.AppLockState
 import id.biz.litexly.lirih.app.core.security.AutoLockTimeout
@@ -172,6 +176,7 @@ fun LirihApp(
     whatsAppParser: WhatsAppImportParser = UnavailableWhatsAppImportParser,
     whatsAppFilePicker: WhatsAppFilePicker = UnavailableWhatsAppFilePicker,
     localAiEngine: LocalAiEngine = HeuristicLocalAiEngine,
+    modelManager: LocalAiModelManager = NoOpLocalAiModelManager,
     platformCrypto: VaultPlatformCrypto = TestFallbackVaultCrypto,
     nowMsProvider: () -> Long = { 1L },
     bootCountProvider: () -> Int = { 1 },
@@ -431,6 +436,20 @@ fun LirihApp(
             }
         }
 
+        fun runAutoOrganizeAll() {
+            coroutineScope.launch {
+                val res =
+                    withContext(Dispatchers.Default) {
+                        LocalNlpTopicEngine.autoOrganizeAll(notesState.notes)
+                    }
+                val nextNotes = notesState.copy(notes = res.updatedNotes)
+                notesState = nextNotes
+                persistSnapshotAsync(nextNotes = nextNotes)
+                syncStatusMessage =
+                    "Organized ${res.updatedNotes.size} notes into ${res.folderCounts.size} folders (${res.changedCount} updated)."
+            }
+        }
+
         LirihAmbientSurface(modifier = Modifier.safeDrawingPadding()) {
             AnimatedContent(
                 targetState = destination,
@@ -553,6 +572,7 @@ fun LirihApp(
                             onSelectFolder = { activeFolder = it },
                             onSelectSmartFolder = { activeSmartFolder = it },
                             localAiEngine = localAiEngine,
+                            onAutoSort = { runAutoOrganizeAll() },
                             onOpenNote = { note ->
                                 activeNoteId = note.id
                                 destination = AppDestination.NOTE_EDITOR
@@ -735,6 +755,8 @@ fun LirihApp(
                                 persistSnapshot(nextServerUrl = trimmed)
                             },
                             onTestServerConnection = { url -> platformCrypto.checkServerHealth(url) },
+                            modelManager = modelManager,
+                            onAutoSortVault = { runAutoOrganizeAll() },
                             onOpenPairing = { destination = AppDestination.PAIRING },
                             onOpenDevices = { destination = AppDestination.DEVICES },
                             onOpenRecoveryKey = { openRecoveryScreen() },
@@ -1047,6 +1069,7 @@ private fun HomeNotesScreen(
     serverUrl: String,
     syncStatusMessage: String?,
     localAiEngine: LocalAiEngine,
+    onAutoSort: () -> Unit,
     onSelectFolder: (NoteFolderFilter) -> Unit,
     onSelectSmartFolder: (String?) -> Unit,
     onOpenNote: (NoteBubbleItem) -> Unit,
@@ -1080,6 +1103,13 @@ private fun HomeNotesScreen(
             state.notes.forEachIndexed { idx, _ -> buckets[idx % 7]++ }
             buckets.toList()
         }
+    var topTopics by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(state.notes) {
+        topTopics =
+            withContext(Dispatchers.Default) {
+                LocalNlpTopicEngine.extractTopTopics(state.notes.map { it.body }, limit = 8)
+            }
+    }
     val orderedNotes =
         remember(state.visibleNotes, activeFolder, activeSmartFolder, folderById) {
             state.visibleNotes
@@ -1280,8 +1310,14 @@ private fun HomeNotesScreen(
                     folderCounts = smartFolderCounts,
                     selectedFolder = activeSmartFolder,
                     activityBars = activityBars,
+                    topTopics = topTopics,
                     insightCaption = aiInsightCaption,
                     onSelectFolder = onSelectSmartFolder,
+                    onAutoSort = onAutoSort,
+                    onSelectTopic = { topic ->
+                        onIntent(NotesIntent.ToggleSearch(true))
+                        onIntent(NotesIntent.SearchQueryChanged(topic))
+                    },
                 )
             }
 
@@ -2180,6 +2216,8 @@ private fun RecoveryScreen(
 private fun SettingsScreen(
     state: SettingsUiState,
     serverUrl: String,
+    modelManager: LocalAiModelManager,
+    onAutoSortVault: () -> Unit,
     onSaveServerUrl: (String) -> Unit,
     onTestServerConnection: suspend (String) -> Boolean,
     onOpenPairing: () -> Unit,
@@ -2246,46 +2284,10 @@ private fun SettingsScreen(
                     }
                 }
             }
-            HairlineCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Local AI / NPU Module (Optional)", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text =
-                            "100% offline modular slot. Connect an on-device model (e.g. Gemma via LiteRT-LM / NPU) " +
-                                "without changing core encryption or sync.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    HeuristicLocalAiEngine.availableBackends().forEach { opt ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(opt.displayName, style = MaterialTheme.typography.labelLarge)
-                                Text(
-                                    text = opt.statusLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color =
-                                        if (opt.active) {
-                                            LocalLirihColors.current.success
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                )
-                            }
-                            if (opt.supportsNpu) {
-                                Text(
-                                    text = "NPU",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            LocalAiSettingsCard(
+                modelManager = modelManager,
+                onAutoSortVault = onAutoSortVault,
+            )
             HairlineCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Sync Server", style = MaterialTheme.typography.titleSmall)

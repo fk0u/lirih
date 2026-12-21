@@ -15,6 +15,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -307,8 +309,11 @@ fun VaultInsightsCard(
     folderCounts: Map<String, Int>,
     selectedFolder: String?,
     activityBars: List<Int>,
+    topTopics: List<String> = emptyList(),
     insightCaption: String? = null,
     onSelectFolder: (String?) -> Unit,
+    onAutoSort: (() -> Unit)? = null,
+    onSelectTopic: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalLirihColors.current
@@ -344,13 +349,29 @@ fun VaultInsightsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (selectedFolder != null) {
-                    Text(
-                        text = "Clear filter",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onSelectFolder(null) }.padding(6.dp),
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onAutoSort != null && totalNotes > 0) {
+                        Text(
+                            text = "Auto-Sort",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .clickable(onClick = onAutoSort)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                    if (selectedFolder != null) {
+                        Text(
+                            text = "Clear",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onSelectFolder(null) }.padding(6.dp),
+                        )
+                    }
                 }
             }
 
@@ -447,6 +468,28 @@ fun VaultInsightsCard(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            // Trending local NLP topic chips (tap to search/filter locally)
+            if (topTopics.isNotEmpty() && onSelectTopic != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    topTopics.forEach { topic ->
+                        Text(
+                            text = "#$topic",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier =
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                                    .clickable { onSelectTopic(topic) }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
                     }
                 }
             }

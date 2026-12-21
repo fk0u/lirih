@@ -12,11 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import id.biz.litexly.lirih.app.LirihApp
+import id.biz.litexly.lirih.app.ai.FileBackedLocalAiModelManager
 import id.biz.litexly.lirih.app.feature.importwa.presentation.AndroidWhatsAppImportParser
 import id.biz.litexly.lirih.app.feature.importwa.presentation.WhatsAppFilePicker
 import id.biz.litexly.lirih.app.feature.importwa.presentation.ZipChatExtractor
 import id.biz.litexly.lirih.app.feature.pairing.presentation.ZxingQrMatrixEncoder
 import id.biz.litexly.lirih.app.platform.AndroidVaultPlatformCrypto
+import java.io.File
 
 class MainActivity : FragmentActivity() {
     private var appInBackground by mutableStateOf(false)
@@ -84,6 +86,7 @@ class MainActivity : FragmentActivity() {
         val storage = AndroidEncryptedVaultStorage(this, keystore)
         val biometric = AndroidBiometricAuthenticator(this)
         val whatsAppParser = AndroidWhatsAppImportParser()
+        val modelManager = FileBackedLocalAiModelManager(File(filesDir, "ai_models"))
         val whatsAppFilePicker =
             WhatsAppFilePicker { onLoaded, onError ->
                 pendingPickSuccess = onLoaded
@@ -101,6 +104,7 @@ class MainActivity : FragmentActivity() {
                 qrEncoder = ZxingQrMatrixEncoder,
                 whatsAppParser = whatsAppParser,
                 whatsAppFilePicker = whatsAppFilePicker,
+                modelManager = modelManager,
                 platformCrypto = AndroidVaultPlatformCrypto,
                 nowMsProvider = System::currentTimeMillis,
                 bootCountProvider = keystore::currentBootCount,
