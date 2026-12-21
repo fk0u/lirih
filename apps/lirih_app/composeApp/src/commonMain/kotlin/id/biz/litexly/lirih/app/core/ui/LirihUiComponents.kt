@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.biz.litexly.lirih.app.core.theme.LocalLirihColors
 
-/** Soft ambient top wash matching the reference screenshots (mint + sky blue). */
+/** Soft ambient top wash using official Lirih lavender + mint tokens. */
 @Composable
 fun LirihAmbientSurface(
     modifier: Modifier = Modifier,
@@ -73,17 +73,17 @@ fun LirihAmbientSurface(
             drawRect(
                 brush =
                     Brush.radialGradient(
-                        colors = listOf(ext.ambientMint, Color.Transparent),
-                        center = Offset(size.width * 0.58f, 0f),
+                        colors = listOf(ext.ambientLavender.copy(alpha = 0.72f), Color.Transparent),
+                        center = Offset(size.width * 0.22f, 0f),
                         radius = size.width * 0.85f,
                     ),
             )
             drawRect(
                 brush =
                     Brush.radialGradient(
-                        colors = listOf(ext.ambientBlue, Color.Transparent),
-                        center = Offset(size.width * 0.15f, size.height * 0.08f),
-                        radius = size.width * 0.55f,
+                        colors = listOf(ext.ambientMint.copy(alpha = 0.55f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.08f),
+                        radius = size.width * 0.58f,
                     ),
             )
         }
@@ -114,7 +114,13 @@ fun CircleIconButton(
     }
 }
 
-/** Glossy layered blue wave orb with gentle living wave animation. */
+/**
+ * Animated Lirih brand orb/seal recreated from `assets/brand/app-icon.svg` and
+ * `assets/brand/logo-mark.svg`:
+ * - M3 Expressive 12-lobe scalloped seal with subtle living rotation & breathing pulse
+ * - Layered `#4520AC -> #5B3CC4 -> #CDBDFF` brand violet waves
+ * - Crisp white Lirih speech-bubble + keyhole emblem centered inside
+ */
 @Composable
 fun LirihOrb(
     size: Dp,
@@ -127,17 +133,17 @@ fun LirihOrb(
         targetValue = 1f,
         animationSpec =
             infiniteRepeatable(
-                animation = tween(durationMillis = 4800, easing = LinearEasing),
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
         label = "orb-wave",
     )
     val pulse by infinite.animateFloat(
         initialValue = 0.94f,
-        targetValue = 1.04f,
+        targetValue = 1.05f,
         animationSpec =
             infiniteRepeatable(
-                animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
         label = "orb-pulse",
@@ -146,16 +152,39 @@ fun LirihOrb(
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val r = minOf(w, h) / 2f
-        val drift = kotlin.math.sin(waveShift * 2.0 * kotlin.math.PI).toFloat() * 0.14f
-        val circlePath =
-            Path().apply {
-                addOval(
-                    androidx.compose.ui.geometry
-                        .Rect(0f, 0f, w, h),
-                )
-            }
-        clipPath(circlePath) {
+        val cx = w / 2f
+        val cy = h / 2f
+        val baseR = minOf(w, h) * 0.44f
+        val phase = waveShift * (2.0 * kotlin.math.PI)
+        val drift = kotlin.math.sin(phase).toFloat() * 0.12f
+
+        // 12-lobe scalloped seal inspired by assets/brand/app-icon.svg
+        val sealPath = Path()
+        val steps = 96
+        val lobes = 12.0
+        for (i in 0..steps) {
+            val theta = (i.toDouble() / steps.toDouble()) * 2.0 * kotlin.math.PI
+            val wobble = kotlin.math.cos(lobes * (theta + phase * 0.25)).toFloat()
+            val rad = baseR * (1.0f + 0.085f * wobble)
+            val px = cx + kotlin.math.cos(theta).toFloat() * rad
+            val py = cy + kotlin.math.sin(theta).toFloat() * rad
+            if (i == 0) sealPath.moveTo(px, py) else sealPath.lineTo(px, py)
+        }
+        sealPath.close()
+
+        // Soft lavender halo behind seal
+        drawCircle(
+            brush =
+                Brush.radialGradient(
+                    colors = listOf(ext.orbLight.copy(alpha = 0.45f), Color.Transparent),
+                    center = Offset(cx, cy),
+                    radius = minOf(w, h) * 0.50f * pulse,
+                ),
+            radius = minOf(w, h) * 0.50f,
+            center = Offset(cx, cy),
+        )
+
+        clipPath(sealPath) {
             drawRect(
                 brush =
                     Brush.linearGradient(
@@ -164,60 +193,97 @@ fun LirihOrb(
                         end = Offset(w, h),
                     ),
             )
-            val wave1 =
+            // Soft living inner sheen wave
+            val wave =
                 Path().apply {
-                    moveTo(-w * 0.1f, h * (0.60f + drift))
+                    moveTo(-w * 0.1f, h * (0.58f + drift))
                     cubicTo(
-                        w * 0.25f,
-                        h * (0.18f - drift),
-                        w * 0.58f,
-                        h * (0.86f + drift),
+                        w * 0.26f,
+                        h * (0.24f - drift),
+                        w * 0.62f,
+                        h * (0.84f + drift),
                         w * 1.1f,
-                        h * (0.36f - drift * 0.7f),
+                        h * (0.34f - drift * 0.7f),
                     )
                     lineTo(w * 1.1f, h * 1.1f)
                     lineTo(-w * 0.1f, h * 1.1f)
                     close()
                 }
             drawPath(
-                path = wave1,
+                path = wave,
                 brush =
                     Brush.verticalGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.72f), ext.orbDeep.copy(alpha = 0.85f)),
+                        colors = listOf(ext.orbLight.copy(alpha = 0.35f), ext.orbDeep.copy(alpha = 0.90f)),
                     ),
             )
-            val wave2 =
-                Path().apply {
-                    moveTo(-w * 0.1f, h * (0.34f - drift * 0.8f))
-                    cubicTo(
-                        w * 0.32f,
-                        h * (0.08f + drift),
-                        w * 0.55f,
-                        h * (0.72f - drift),
-                        w * 1.1f,
-                        h * (0.56f + drift * 0.6f),
-                    )
-                    lineTo(w * 1.1f, -h * 0.1f)
-                    lineTo(-w * 0.1f, -h * 0.1f)
-                    close()
-                }
-            drawPath(
-                path = wave2,
+            drawCircle(
                 brush =
                     Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.68f), ext.orbMid.copy(alpha = 0.12f)),
-                        center = Offset(w * (0.35f + drift * 0.4f), h * 0.22f),
-                        radius = r * 1.2f * pulse,
+                        colors = listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
+                        center = Offset(w * (0.34f + drift * 0.25f), h * 0.26f),
+                        radius = baseR * 0.95f * pulse,
                     ),
             )
-            // Soft inner specular rim
-            drawCircle(
-                color = Color.White.copy(alpha = 0.36f),
-                radius = r * 0.94f,
-                style = Stroke(width = w * 0.04f),
-            )
         }
+
+        // Official white Lirih speech-bubble + violet keyhole emblem centered inside
+        val emblemSize = minOf(w, h) * 0.50f
+        val left = cx - emblemSize / 2f
+        val top = cy - emblemSize / 2f
+        drawLirihMarkPaths(
+            left = left,
+            top = top,
+            size = emblemSize,
+            bubbleColor = Color.White,
+            keyholeColor = ext.orbMid,
+        )
     }
+}
+
+/** Exact vector paths from `assets/brand/logo-mark.svg` (96×96 viewBox). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLirihMarkPaths(
+    left: Float,
+    top: Float,
+    size: Float,
+    bubbleColor: Color,
+    keyholeColor: Color,
+) {
+    fun x(v: Float): Float = left + (v / 96f) * size
+
+    fun y(v: Float): Float = top + (v / 96f) * size
+
+    val bubble =
+        Path().apply {
+            moveTo(x(48f), y(8f))
+            cubicTo(x(70.1f), y(8f), x(88f), y(24.1f), x(88f), y(44f))
+            cubicTo(x(88f), y(63.9f), x(70.1f), y(80f), x(48f), y(80f))
+            cubicTo(x(42.4f), y(80f), x(37.1f), y(79f), x(32.3f), y(77.1f))
+            lineTo(x(14.6f), y(85.6f))
+            cubicTo(x(12.5f), y(86.6f), x(10.3f), y(84.5f), x(11.2f), y(82.4f))
+            lineTo(x(17.3f), y(67.8f))
+            cubicTo(x(11.8f), y(61.4f), x(8f), y(53.1f), x(8f), y(44f))
+            cubicTo(x(8f), y(24.1f), x(25.9f), y(8f), x(48f), y(8f))
+            close()
+        }
+    drawPath(bubble, color = bubbleColor)
+
+    val keyholeHeadR = (11.5f / 96f) * size
+    drawCircle(
+        color = keyholeColor,
+        radius = keyholeHeadR,
+        center = Offset(x(48f), y(38f)),
+    )
+    val keyholeStem =
+        Path().apply {
+            moveTo(x(41.7f), y(44f))
+            lineTo(x(54.3f), y(44f))
+            lineTo(x(56.1f), y(61f))
+            cubicTo(x(56.1f), y(62.7f), x(55f), y(64f), x(53.5f), y(64f))
+            lineTo(x(42.5f), y(64f))
+            cubicTo(x(41f), y(64f), x(39.9f), y(62.7f), x(39.9f), y(61f))
+            close()
+        }
+    drawPath(keyholeStem, color = keyholeColor)
 }
 
 /**
@@ -242,13 +308,13 @@ fun VaultInsightsCard(
     val maxFolder = (folderCounts.values.maxOrNull() ?: 1).coerceAtLeast(1)
     val palette =
         listOf(
-            Color(0xFF2F7CF6),
-            Color(0xFF1E9E63),
-            Color(0xFF7B61FF),
-            Color(0xFFE07B39),
-            Color(0xFF0EA5E9),
-            Color(0xFFEC4899),
-            Color(0xFF64748B),
+            Color(0xFF5B3CC4), // Primary violet
+            Color(0xFF1E6A3F), // Success forest
+            Color(0xFF9A4523), // Tertiary terracotta
+            Color(0xFF7B61D9), // Soft violet
+            Color(0xFF5F5C71), // Secondary slate
+            Color(0xFF4520AC), // Deep violet
+            Color(0xFF79757F), // Outline neutral
         )
 
     HairlineCard(backgroundColor = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
@@ -301,9 +367,9 @@ fun VaultInsightsCard(
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(
                                     if (idx == activityBars.lastIndex) {
-                                        MaterialTheme.colorScheme.secondary
+                                        MaterialTheme.colorScheme.primary
                                     } else {
-                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                                     },
                                 ),
                     )
@@ -331,7 +397,7 @@ fun VaultInsightsCard(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSelected) ext.ambientBlue else Color.Transparent)
+                                    .background(if (isSelected) ext.ambientLavender.copy(alpha = 0.55f) else Color.Transparent)
                                     .clickable { onSelectFolder(if (isSelected) null else folder) }
                                     .padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -473,27 +539,21 @@ fun FloatingPillNavBar(
     }
 }
 
-/** Brand mark: crisp minimalist geometric leaf/dot representing Lirih. */
+/** Official Lirih brand mark from `assets/brand/logo-mark.svg`. */
 @Composable
 fun LirihLogoMark(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurface,
+    color: Color = MaterialTheme.colorScheme.primary,
 ) {
+    val keyholeColor = MaterialTheme.colorScheme.onPrimary
     Canvas(modifier = modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        val path =
-            Path().apply {
-                moveTo(w * 0.22f, h * 0.14f)
-                lineTo(w * 0.50f, h * 0.14f)
-                lineTo(w * 0.50f, h * 0.68f)
-                lineTo(w * 0.84f, h * 0.68f)
-                lineTo(w * 0.84f, h * 0.88f)
-                lineTo(w * 0.22f, h * 0.88f)
-                close()
-            }
-        drawPath(path, color = color)
-        drawCircle(color = Color(0xFF2F7CF6), radius = w * 0.13f, center = Offset(w * 0.72f, h * 0.30f))
+        drawLirihMarkPaths(
+            left = 0f,
+            top = 0f,
+            size = size.minDimension,
+            bubbleColor = color,
+            keyholeColor = keyholeColor,
+        )
     }
 }
 
@@ -660,19 +720,19 @@ fun LirihFolderBadge(
                     Modifier
                         .size(28.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f) else ext.cardMuted),
+                        .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else ext.cardMuted),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.size(14.dp)) {
                     drawRoundRect(
-                        color = if (selected) Color(0xFF2F7CF6) else Color(0xFF3E4047),
+                        color = if (selected) Color(0xFF5B3CC4) else Color(0xFF48454F),
                         topLeft = Offset(0f, size.height * 0.25f),
                         size = Size(size.width, size.height * 0.65f),
                         cornerRadius = CornerRadius(2f, 2f),
                         style = Stroke(width = 1.6f),
                     )
                     drawLine(
-                        color = if (selected) Color(0xFF2F7CF6) else Color(0xFF3E4047),
+                        color = if (selected) Color(0xFF5B3CC4) else Color(0xFF48454F),
                         start = Offset(0f, size.height * 0.25f),
                         end = Offset(size.width * 0.45f, size.height * 0.25f),
                         strokeWidth = 2.6f,
