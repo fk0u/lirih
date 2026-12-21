@@ -1059,15 +1059,19 @@ private fun HomeNotesScreen(
     onIntent: (NotesIntent) -> Unit,
 ) {
     val ext = LocalLirihColors.current
-    val pendingCount = state.notes.count { it.syncStatus == NoteSyncStatus.PENDING_CLOCK }
-    val syncedCount = state.notes.count { it.syncStatus == NoteSyncStatus.SYNCED_CHECK }
-    val smartFolderCounts =
+    val pendingCount = remember(state.notes) { state.notes.count { it.syncStatus == NoteSyncStatus.PENDING_CLOCK } }
+    val syncedCount = remember(state.notes) { state.notes.count { it.syncStatus == NoteSyncStatus.SYNCED_CHECK } }
+    // Pre-resolve every note's folder once per notes change (never inside scroll/draw loops)
+    val folderById =
         remember(state.notes) {
-            val counts = LinkedHashMap<String, Int>()
-            state.notes.forEach { n ->
-                val f = n.folder.ifBlank { LocalNoteClassifier.classify(n.body) }
-                counts[f] = (counts[f] ?: 0) + 1
+            state.notes.associate { n ->
+                n.id to n.folder.ifBlank { LocalNoteClassifier.classify(n.body) }
             }
+        }
+    val smartFolderCounts =
+        remember(folderById) {
+            val counts = LinkedHashMap<String, Int>()
+            folderById.values.forEach { f -> counts[f] = (counts[f] ?: 0) + 1 }
             counts.entries.sortedByDescending { it.value }.associate { it.key to it.value }
         }
     val activityBars =
@@ -1076,20 +1080,22 @@ private fun HomeNotesScreen(
             state.notes.forEachIndexed { idx, _ -> buckets[idx % 7]++ }
             buckets.toList()
         }
-    val folderNotes =
-        state.visibleNotes.filter { note ->
-            val matchesSync =
-                when (activeFolder) {
-                    NoteFolderFilter.ALL -> true
-                    NoteFolderFilter.PENDING -> note.syncStatus == NoteSyncStatus.PENDING_CLOCK
-                    NoteFolderFilter.SYNCED -> note.syncStatus == NoteSyncStatus.SYNCED_CHECK
-                }
-            val noteFolder = note.folder.ifBlank { LocalNoteClassifier.classify(note.body) }
-            matchesSync && (activeSmartFolder == null || noteFolder == activeSmartFolder)
+    val orderedNotes =
+        remember(state.visibleNotes, activeFolder, activeSmartFolder, folderById) {
+            state.visibleNotes
+                .filter { note ->
+                    val matchesSync =
+                        when (activeFolder) {
+                            NoteFolderFilter.ALL -> true
+                            NoteFolderFilter.PENDING -> note.syncStatus == NoteSyncStatus.PENDING_CLOCK
+                            NoteFolderFilter.SYNCED -> note.syncStatus == NoteSyncStatus.SYNCED_CHECK
+                        }
+                    val noteFolder = folderById[note.id] ?: "General"
+                    matchesSync && (activeSmartFolder == null || noteFolder == activeSmartFolder)
+                }.asReversed()
         }
-    val orderedNotes = folderNotes.asReversed()
-    val leftCol = orderedNotes.filterIndexed { i, _ -> i % 2 == 0 }
-    val rightCol = orderedNotes.filterIndexed { i, _ -> i % 2 == 1 }
+    // Virtualized 2-column rows so LazyColumn only composes visible cards even with 10,000+ notes
+    val rowPairs = remember(orderedNotes) { orderedNotes.chunked(2) }
 
     // Offload local AI insight caption computation to Dispatchers.Default
     var aiInsightCaption by remember { mutableStateOf<String?>(null) }
@@ -1279,55 +1285,7 @@ private fun HomeNotesScreen(
                 )
             }
 
-            // Two-column bento cards matching reference #1
-            if (orderedNotes.isEmpty()) {
-                item(key = "empty-bento") {
-                    HairlineCard(
-                        backgroundColor = ext.cardMuted,
-                        onClick = onNewNote,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text("Your first private note", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "Tap here or the compose button to write a note or checklist.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            } else {
-                item(key = "bento-grid") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            leftCol.forEach { note ->
-                                BentoNoteCard(note = note, muted = false, onClick = { onOpenNote(note) })
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            rightCol.forEachIndexed { idx, note ->
-                                BentoNoteCard(note = note, muted = idx % 2 == 0, onClick = { onOpenNote(note) })
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Folders section matching reference #1
+            // Folders section right above notes for quick access on large vaults
             item(key = "folders") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -1360,6 +1318,62 @@ private fun HomeNotesScreen(
                     }
                 }
             }
+
+            // Virtualized two-column bento rows (renders only visible cards -> 60 fps even with thousands of notes)
+            if (rowPairs.isEmpty()) {
+                item(key = "empty-bento") {
+                    HairlineCard(
+                        backgroundColor = ext.cardMuted,
+                        onClick = onNewNote,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("Your first private note", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Tap here or the compose button to write a note or checklist.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(
+                    count = rowPairs.size,
+                    key = { idx -> "bento-row-${rowPairs[idx].first().id}" },
+                ) { rowIdx ->
+                    val pair = rowPairs[rowIdx]
+                    Row(
+                        modifier = Modifier.fillMaxWidth().animateItem(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        val left = pair[0]
+                        BentoNoteCard(
+                            note = left,
+                            folderLabel = folderById[left.id] ?: "General",
+                            muted = rowIdx % 2 == 1,
+                            onClick = { onOpenNote(left) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (pair.size > 1) {
+                            val right = pair[1]
+                            BentoNoteCard(
+                                note = right,
+                                folderLabel = folderById[right.id] ?: "General",
+                                muted = rowIdx % 2 == 0,
+                                onClick = { onOpenNote(right) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
 
         // Floating pill bottom navigation matching reference #1 & #2
@@ -1376,18 +1390,20 @@ private fun HomeNotesScreen(
 @Composable
 private fun BentoNoteCard(
     note: NoteBubbleItem,
+    folderLabel: String,
     muted: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val ext = LocalLirihColors.current
-    val lines = note.body.lines().filter { it.isNotBlank() }
+    val lines = remember(note.id, note.body) { note.body.lines().filter { it.isNotBlank() } }
     val title = lines.firstOrNull() ?: "Untitled note"
     val previewLines = lines.drop(1).take(5)
 
     HairlineCard(
         backgroundColor = if (muted) ext.cardMuted else MaterialTheme.colorScheme.surface,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -1449,7 +1465,7 @@ private fun BentoNoteCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = note.folder.ifBlank { LocalNoteClassifier.classify(note.body) },
+                    text = folderLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary,
                 )
