@@ -64,6 +64,17 @@ sealed interface NotesIntent : UiIntent {
         val noteId: String,
     ) : NotesIntent
 
+    data object MarkAllSynced : NotesIntent
+
+    data class EditNote(
+        val noteId: String,
+        val newBody: String,
+    ) : NotesIntent
+
+    data class DeleteNote(
+        val noteId: String,
+    ) : NotesIntent
+
     data class SearchQueryChanged(
         val query: String,
     ) : NotesIntent
@@ -129,6 +140,36 @@ object NotesReducer {
                         state.notes.map {
                             if (it.id == intent.noteId) it.copy(syncStatus = NoteSyncStatus.SYNCED_CHECK) else it
                         },
+                ) to null
+            }
+
+            is NotesIntent.MarkAllSynced -> {
+                state.copy(
+                    notes = state.notes.map { it.copy(syncStatus = NoteSyncStatus.SYNCED_CHECK) },
+                ) to null
+            }
+
+            is NotesIntent.EditNote -> {
+                val trimmed = intent.newBody.trim()
+                if (trimmed.isEmpty()) {
+                    state to null
+                } else {
+                    state.copy(
+                        notes =
+                            state.notes.map {
+                                if (it.id == intent.noteId) {
+                                    it.copy(body = trimmed, syncStatus = NoteSyncStatus.PENDING_CLOCK)
+                                } else {
+                                    it
+                                }
+                            },
+                    ) to null
+                }
+            }
+
+            is NotesIntent.DeleteNote -> {
+                state.copy(
+                    notes = state.notes.filterNot { it.id == intent.noteId },
                 ) to null
             }
 

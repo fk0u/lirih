@@ -148,11 +148,20 @@ public object RecoveryProtocol {
     public fun entropyToMnemonic(
         sodium: SodiumCrypto,
         entropy32: ByteArray,
+    ): LirihResult<List<String>> = entropyToMnemonicWithSha256(entropy32) { sodium.sha256(it) }
+
+    /**
+     * Platform-neutral BIP39 24-word encoder accepting a SHA-256 function (used on
+     * platforms without bundled native `libsodium` such as Android dev builds).
+     */
+    public fun entropyToMnemonicWithSha256(
+        entropy32: ByteArray,
+        sha256: (ByteArray) -> ByteArray,
     ): LirihResult<List<String>> {
         if (entropy32.size != 32) {
             return LirihResult.Err(LirihError.InvalidEncoding("BIP39 24-word entropy must be 32 bytes"))
         }
-        val checksumByte = sodium.sha256(entropy32)[0].toInt() and 0xFF
+        val checksumByte = sha256(entropy32)[0].toInt() and 0xFF
         val bits = BooleanArray(264)
         for (i in 0 until 32) {
             val b = entropy32[i].toInt() and 0xFF

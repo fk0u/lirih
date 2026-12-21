@@ -12,6 +12,7 @@ import androidx.compose.ui.window.application
 import id.biz.litexly.lirih.app.LirihApp
 import id.biz.litexly.lirih.app.feature.importwa.presentation.DesktopWhatsAppImportParser
 import id.biz.litexly.lirih.app.feature.pairing.presentation.ZxingQrMatrixEncoder
+import id.biz.litexly.lirih.app.platform.DesktopVaultPlatformCrypto
 
 fun main() =
     application {
@@ -36,6 +37,7 @@ fun main() =
                 storage = storage,
                 qrEncoder = ZxingQrMatrixEncoder,
                 whatsAppParser = whatsAppParser,
+                platformCrypto = DesktopVaultPlatformCrypto,
                 nowMsProvider = System::currentTimeMillis,
             )
         }

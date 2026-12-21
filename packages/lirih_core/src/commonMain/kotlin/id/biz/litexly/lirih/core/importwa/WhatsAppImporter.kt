@@ -76,6 +76,23 @@ public object WhatsAppImporter {
         rawText: String,
         forcedDateOrder: DateOrder? = null,
         existingDedupKeys: Set<String> = emptySet(),
+    ): WhatsAppParseResult =
+        parseWithHasher(
+            hash32 = { data -> (DomainCrypto.hash(sodium, LABEL_WA_DEDUP, data) as LirihResult.Ok).value },
+            rawText = rawText,
+            forcedDateOrder = forcedDateOrder,
+            existingDedupKeys = existingDedupKeys,
+        )
+
+    /**
+     * Platform-neutral overload accepting a 32-byte hash function for local dedup keys
+     * (used on Android before native `lazysodium-android` is bundled).
+     */
+    public fun parseWithHasher(
+        hash32: (ByteArray) -> ByteArray,
+        rawText: String,
+        forcedDateOrder: DateOrder? = null,
+        existingDedupKeys: Set<String> = emptySet(),
     ): WhatsAppParseResult {
         val cleaned = rawText.replace("\u200E", "").replace("\u200F", "").replace("\uFEFF", "")
         val lines = cleaned.split("\r\n", "\n")
@@ -135,7 +152,7 @@ public object WhatsAppImporter {
             val day = if (order == DateOrder.DMY) e.firstNum else e.secondNum
             val month = if (order == DateOrder.DMY) e.secondNum else e.firstNum
             val tsIso = formatIso(e.year, month, day, e.timeStr)
-            val dedupKey = computeDedupKey(sodium, tsIso, body)
+            val dedupKey = computeDedupKey(hash32, tsIso, body)
             if (seenKeys.add(dedupKey)) {
                 messages.add(
                     ImportedWhatsAppMessage(
@@ -182,7 +199,7 @@ public object WhatsAppImporter {
     }
 
     private fun computeDedupKey(
-        sodium: SodiumCrypto,
+        hash32: (ByteArray) -> ByteArray,
         timestampIso: String,
         body: String,
     ): String {
@@ -192,7 +209,6 @@ public object WhatsAppImporter {
         w.writeBytes(tsBytes)
         w.writeU8(0)
         w.writeBytes(bodyBytes)
-        val digest = (DomainCrypto.hash(sodium, LABEL_WA_DEDUP, w.toByteArray()) as LirihResult.Ok).value
-        return digest.toHexString()
+        return hash32(w.toByteArray()).toHexString()
     }
 }
