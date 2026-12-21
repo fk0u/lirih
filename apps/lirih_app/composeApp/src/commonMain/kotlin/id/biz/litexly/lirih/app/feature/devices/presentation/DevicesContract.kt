@@ -29,4 +29,6 @@ data class SettingsUiState(
     /** I-17: sensitive clipboard auto-clear ON by default. */
     val clipboardAutoClearEnabled: Boolean = true,
     val autoLockTimeout: AutoLockTimeout = AutoLockTimeout.ONE_MINUTE,
+    /** Explicit opt-in dark mode; light mode is always the default. */
+    val darkModeEnabled: Boolean = false,
 ) : UiState

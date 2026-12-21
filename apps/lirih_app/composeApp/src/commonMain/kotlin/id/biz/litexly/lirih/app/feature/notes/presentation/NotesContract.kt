@@ -16,6 +16,7 @@ data class NoteBubbleItem(
     val createdAtMs: Long,
     val syncStatus: NoteSyncStatus,
     val hasPhotoAttachment: Boolean = false,
+    val folder: String = "",
 )
 
 data class NewDeviceBanner(
@@ -58,9 +59,21 @@ sealed interface NotesIntent : UiIntent {
     data class SendNote(
         val nowMs: Long,
         val hasPhoto: Boolean = false,
+        val folder: String = "",
     ) : NotesIntent
 
     data class MarkSynced(
+        val noteId: String,
+    ) : NotesIntent
+
+    data object MarkAllSynced : NotesIntent
+
+    data class EditNote(
+        val noteId: String,
+        val newBody: String,
+    ) : NotesIntent
+
+    data class DeleteNote(
         val noteId: String,
     ) : NotesIntent
 
@@ -115,6 +128,7 @@ object NotesReducer {
                             createdAtMs = intent.nowMs,
                             syncStatus = NoteSyncStatus.PENDING_CLOCK,
                             hasPhotoAttachment = intent.hasPhoto,
+                            folder = intent.folder,
                         )
                     state.copy(
                         notes = state.notes + item,
@@ -129,6 +143,36 @@ object NotesReducer {
                         state.notes.map {
                             if (it.id == intent.noteId) it.copy(syncStatus = NoteSyncStatus.SYNCED_CHECK) else it
                         },
+                ) to null
+            }
+
+            is NotesIntent.MarkAllSynced -> {
+                state.copy(
+                    notes = state.notes.map { it.copy(syncStatus = NoteSyncStatus.SYNCED_CHECK) },
+                ) to null
+            }
+
+            is NotesIntent.EditNote -> {
+                val trimmed = intent.newBody.trim()
+                if (trimmed.isEmpty()) {
+                    state to null
+                } else {
+                    state.copy(
+                        notes =
+                            state.notes.map {
+                                if (it.id == intent.noteId) {
+                                    it.copy(body = trimmed, syncStatus = NoteSyncStatus.PENDING_CLOCK)
+                                } else {
+                                    it
+                                }
+                            },
+                    ) to null
+                }
+            }
+
+            is NotesIntent.DeleteNote -> {
+                state.copy(
+                    notes = state.notes.filterNot { it.id == intent.noteId },
                 ) to null
             }
 

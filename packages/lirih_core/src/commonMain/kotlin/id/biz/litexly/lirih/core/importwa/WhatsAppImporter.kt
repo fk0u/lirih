@@ -44,13 +44,13 @@ public sealed interface WhatsAppParseResult {
 public object WhatsAppImporter {
     private const val LABEL_WA_DEDUP: String = "lirih/v1/wa-dedup"
 
-    // Matches iOS: [29.01.18, 23:33:00] ... or [1/29/2018, 11:33:00 PM] ...
+    // Matches iOS: [29.01.18, 23:33:00] ... or [13/05/25 20.41.00] ...
     private val IOS_LINE =
-        Regex("""^\[(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm])?)]\s*(.*)$""")
+        Regex("""^\[(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:,\s*|\s+)(\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s*[APap][Mm])?)]\s*(.*)$""")
 
-    // Matches Android: 29.01.18, 23:33 - ... or 1/29/2018, 11:33 PM - ...
+    // Matches Android: 29.01.18, 23:33 - ... or Indonesian: 13/05/25 20.41 - ...
     private val ANDROID_LINE =
-        Regex("""^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm])?)\s*-\s*(.*)$""")
+        Regex("""^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:,\s*|\s+)(\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s*[APap][Mm])?)\s*-\s*(.*)$""")
 
     private val MEDIA_OMITTED_MARKERS =
         setOf(
@@ -73,6 +73,23 @@ public object WhatsAppImporter {
 
     public fun parse(
         sodium: SodiumCrypto,
+        rawText: String,
+        forcedDateOrder: DateOrder? = null,
+        existingDedupKeys: Set<String> = emptySet(),
+    ): WhatsAppParseResult =
+        parseWithHasher(
+            hash32 = { data -> (DomainCrypto.hash(sodium, LABEL_WA_DEDUP, data) as LirihResult.Ok).value },
+            rawText = rawText,
+            forcedDateOrder = forcedDateOrder,
+            existingDedupKeys = existingDedupKeys,
+        )
+
+    /**
+     * Platform-neutral overload accepting a 32-byte hash function for local dedup keys
+     * (used on Android before native `lazysodium-android` is bundled).
+     */
+    public fun parseWithHasher(
+        hash32: (ByteArray) -> ByteArray,
         rawText: String,
         forcedDateOrder: DateOrder? = null,
         existingDedupKeys: Set<String> = emptySet(),
@@ -135,7 +152,7 @@ public object WhatsAppImporter {
             val day = if (order == DateOrder.DMY) e.firstNum else e.secondNum
             val month = if (order == DateOrder.DMY) e.secondNum else e.firstNum
             val tsIso = formatIso(e.year, month, day, e.timeStr)
-            val dedupKey = computeDedupKey(sodium, tsIso, body)
+            val dedupKey = computeDedupKey(hash32, tsIso, body)
             if (seenKeys.add(dedupKey)) {
                 messages.add(
                     ImportedWhatsAppMessage(
@@ -178,11 +195,12 @@ public object WhatsAppImporter {
     ): String {
         val m = month.toString().padStart(2, '0')
         val d = day.toString().padStart(2, '0')
-        return "$year-$m-${d}T$timeStr"
+        val normalizedTime = timeStr.replace('.', ':')
+        return "$year-$m-${d}T$normalizedTime"
     }
 
     private fun computeDedupKey(
-        sodium: SodiumCrypto,
+        hash32: (ByteArray) -> ByteArray,
         timestampIso: String,
         body: String,
     ): String {
@@ -192,7 +210,6 @@ public object WhatsAppImporter {
         w.writeBytes(tsBytes)
         w.writeU8(0)
         w.writeBytes(bodyBytes)
-        val digest = (DomainCrypto.hash(sodium, LABEL_WA_DEDUP, w.toByteArray()) as LirihResult.Ok).value
-        return digest.toHexString()
+        return hash32(w.toByteArray()).toHexString()
     }
 }

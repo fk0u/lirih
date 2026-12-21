@@ -1,5 +1,6 @@
 package id.biz.litexly.lirih.app.core.storage
 
+import id.biz.litexly.lirih.app.feature.devices.presentation.DeviceListItem
 import id.biz.litexly.lirih.app.feature.notes.presentation.NoteBubbleItem
 import id.biz.litexly.lirih.app.feature.notes.presentation.NoteSyncStatus
 import id.biz.litexly.lirih.core.crypto.RandomSource
@@ -17,6 +18,16 @@ data class PersistedNote(
     val createdAtMs: Long,
     val synced: Boolean,
     val hasPhoto: Boolean = false,
+    val folder: String = "",
+)
+
+@Serializable
+data class PersistedDevice(
+    val deviceId: String,
+    val decryptedName: String,
+    val isCurrentDevice: Boolean,
+    val inProbation: Boolean,
+    val isRevoked: Boolean,
 )
 
 @Serializable
@@ -25,6 +36,17 @@ data class PersistedVaultSnapshot(
     val serverUrl: String = "",
     val recoveryKeyBackedUp: Boolean = false,
     val notes: List<PersistedNote> = emptyList(),
+    val pinSaltHex: String = "",
+    val pinHashHex: String = "",
+    val recoveryEntropyHex: String = "",
+    val lastPinUnlockMs: Long = 0L,
+    val lastPinUnlockBootCount: Int = -1,
+    val screenshotProtectionEnabled: Boolean = true,
+    val notificationPreviewEnabled: Boolean = false,
+    val clipboardAutoClearEnabled: Boolean = true,
+    val autoLockTimeoutName: String = "ONE_MINUTE",
+    val darkModeEnabled: Boolean = false,
+    val devices: List<PersistedDevice> = emptyList(),
 )
 
 /** Persistence boundary for encrypted local vault snapshots (atomic write, I-3, I-4). */
@@ -86,7 +108,7 @@ object EncryptedSnapshotCodec {
 }
 
 fun NoteBubbleItem.toPersisted(): PersistedNote =
-    PersistedNote(id, body, createdAtMs, syncStatus == NoteSyncStatus.SYNCED_CHECK, hasPhotoAttachment)
+    PersistedNote(id, body, createdAtMs, syncStatus == NoteSyncStatus.SYNCED_CHECK, hasPhotoAttachment, folder)
 
 fun PersistedNote.toBubble(): NoteBubbleItem =
     NoteBubbleItem(
@@ -95,4 +117,23 @@ fun PersistedNote.toBubble(): NoteBubbleItem =
         createdAtMs = createdAtMs,
         syncStatus = if (synced) NoteSyncStatus.SYNCED_CHECK else NoteSyncStatus.PENDING_CLOCK,
         hasPhotoAttachment = hasPhoto,
+        folder = folder,
+    )
+
+fun DeviceListItem.toPersisted(): PersistedDevice =
+    PersistedDevice(
+        deviceId = deviceId,
+        decryptedName = decryptedName,
+        isCurrentDevice = isCurrentDevice,
+        inProbation = inProbation,
+        isRevoked = isRevoked,
+    )
+
+fun PersistedDevice.toListItem(): DeviceListItem =
+    DeviceListItem(
+        deviceId = deviceId,
+        decryptedName = decryptedName,
+        isCurrentDevice = isCurrentDevice,
+        inProbation = inProbation,
+        isRevoked = isRevoked,
     )

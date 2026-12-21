@@ -2,7 +2,6 @@ package id.biz.litexly.lirih.app.core.theme
 
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -21,8 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Semantic brand colors generated directly from `assets/brand/tokens.json` (v0.1.0).
- * Every foreground/background pair meets WCAG AA contrast (>= 4.5:1).
+ * Extended semantic brand colors derived directly from `assets/brand/tokens.json` (v0.1.0).
+ * Pairs the official Lirih violet identity with the minimalist ambient layout.
  */
 @Immutable
 data class LirihExtendedColors(
@@ -30,6 +29,13 @@ data class LirihExtendedColors(
     val onSuccess: Color,
     val successContainer: Color,
     val onSuccessContainer: Color,
+    val hairline: Color,
+    val ambientLavender: Color,
+    val ambientMint: Color,
+    val orbDeep: Color,
+    val orbMid: Color,
+    val orbLight: Color,
+    val cardMuted: Color,
 )
 
 val LocalLirihColors =
@@ -39,9 +45,17 @@ val LocalLirihColors =
             onSuccess = Color(0xFFFFFFFF),
             successContainer = Color(0xFFA9F2C2),
             onSuccessContainer = Color(0xFF00210F),
+            hairline = Color(0xFFE6E0E9),
+            ambientLavender = Color(0xFFE7DEFF),
+            ambientMint = Color(0xFFE4F8EA),
+            orbDeep = Color(0xFF4520AC),
+            orbMid = Color(0xFF5B3CC4),
+            orbLight = Color(0xFFCDBDFF),
+            cardMuted = Color(0xFFF7F1FA),
         )
     }
 
+/** Official light color scheme from `assets/brand/tokens.json`. */
 val LirihLightColorScheme =
     lightColorScheme(
         primary = Color(0xFF5B3CC4),
@@ -75,6 +89,7 @@ val LirihLightColorScheme =
         inversePrimary = Color(0xFFCDBDFF),
     )
 
+/** Official dark color scheme from `assets/brand/tokens.json`. */
 val LirihDarkColorScheme =
     darkColorScheme(
         primary = Color(0xFFCDBDFF),
@@ -114,6 +129,13 @@ private val LightExtendedColors =
         onSuccess = Color(0xFFFFFFFF),
         successContainer = Color(0xFFA9F2C2),
         onSuccessContainer = Color(0xFF00210F),
+        hairline = Color(0xFFE6E0E9),
+        ambientLavender = Color(0xFFE7DEFF),
+        ambientMint = Color(0xFFE4F8EA),
+        orbDeep = Color(0xFF4520AC),
+        orbMid = Color(0xFF5B3CC4),
+        orbLight = Color(0xFFCDBDFF),
+        cardMuted = Color(0xFFF7F1FA),
     )
 
 private val DarkExtendedColors =
@@ -122,6 +144,13 @@ private val DarkExtendedColors =
         onSuccess = Color(0xFF00391D),
         successContainer = Color(0xFF00522C),
         onSuccessContainer = Color(0xFFA9F2C2),
+        hairline = Color(0xFF36343B),
+        ambientLavender = Color(0xFF2A195E),
+        ambientMint = Color(0xFF122C1D),
+        orbDeep = Color(0xFF320099),
+        orbMid = Color(0xFF5B3CC4),
+        orbLight = Color(0xFFCDBDFF),
+        cardMuted = Color(0xFF1D1B20),
     )
 
 /** Material 3 Expressive shape scale from `assets/brand/tokens.json`. */
@@ -149,16 +178,41 @@ val LirihTypography =
     Typography(
         displayLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 57.sp),
         displayMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 45.sp),
-        displaySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 36.sp),
-        headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 32.sp),
-        headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 28.sp),
-        headlineSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 24.sp),
-        titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 22.sp),
+        displaySmall =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 36.sp,
+                letterSpacing = (-0.6).sp,
+            ),
+        headlineLarge =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 30.sp,
+                letterSpacing = (-0.5).sp,
+                lineHeight = 36.sp,
+            ),
+        headlineMedium =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 26.sp,
+                letterSpacing = (-0.3).sp,
+            ),
+        headlineSmall =
+            TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 22.sp,
+                letterSpacing = (-0.2).sp,
+            ),
+        titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp),
         titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
         titleSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
-        bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 16.sp),
-        bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp),
-        bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp),
+        bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
+        bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+        bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
         labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
         labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
         labelSmall = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
@@ -169,13 +223,13 @@ val LirihMonoTextStyle =
     TextStyle(
         fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        letterSpacing = 1.sp,
+        fontSize = 15.sp,
+        letterSpacing = 0.8.sp,
     )
 
 @Composable
 fun LirihTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) LirihDarkColorScheme else LirihLightColorScheme

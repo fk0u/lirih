@@ -1,11 +1,11 @@
 package id.biz.litexly.lirih
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import id.biz.litexly.lirih.app.platform.HardwareKeystore
 import java.security.InvalidAlgorithmParameterException
 import java.security.KeyStore
@@ -34,7 +34,15 @@ class AndroidHardwareKeystore(
     override fun currentBootCount(): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     override fun wrapWithDeviceKey(plaintext: ByteArray): ByteArray =
-        aesGcmEncrypt(getOrCreateKey(DWK_ALIAS, biometricPerUse = false), plaintext)
+        try {
+            aesGcmEncrypt(getOrCreateKey(DWK_ALIAS, biometricPerUse = false), plaintext)
+        } catch (_: UserNotAuthenticatedException) {
+            // Migrate stale keys created with setUnlockedDeviceRequired(true) on OEM KeyMint HALs
+            if (keyStore.containsAlias(DWK_ALIAS)) {
+                keyStore.deleteEntry(DWK_ALIAS)
+            }
+            aesGcmEncrypt(generateKey(DWK_ALIAS, biometricPerUse = false, tryStrongBox = true), plaintext)
+        }
 
     override fun unwrapWithDeviceKey(ciphertext: ByteArray): ByteArray =
         aesGcmDecrypt(getOrCreateKey(DWK_ALIAS, biometricPerUse = false), ciphertext)
@@ -51,11 +59,6 @@ class AndroidHardwareKeystore(
         }
     }
 
-    private fun isDeviceSecure(): Boolean {
-        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        return km?.isDeviceSecure == true
-    }
-
     private fun getOrCreateKey(
         alias: String,
         biometricPerUse: Boolean,
@@ -66,7 +69,6 @@ class AndroidHardwareKeystore(
             alias = alias,
             biometricPerUse = biometricPerUse,
             tryStrongBox = true,
-            tryUnlockedRequired = isDeviceSecure(),
         )
     }
 
@@ -74,7 +76,6 @@ class AndroidHardwareKeystore(
         alias: String,
         biometricPerUse: Boolean,
         tryStrongBox: Boolean,
-        tryUnlockedRequired: Boolean,
     ): SecretKey {
         val builder =
             KeyGenParameterSpec
@@ -82,10 +83,9 @@ class AndroidHardwareKeystore(
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
-                .setUnlockedDeviceRequired(tryUnlockedRequired)
 
         if (biometricPerUse && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // ADR-0001: require strong biometric auth per use
+            // ADR-0001: require strong biometric auth per use on the secondary biometric key only
             builder.setUserAuthenticationRequired(true)
             builder.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
         }
@@ -101,34 +101,18 @@ class AndroidHardwareKeystore(
             key
         } catch (e: ProviderException) {
             // Includes StrongBoxUnavailableException (subclass of ProviderException) and OEM KeyMint HAL errors
-            when {
-                tryStrongBox -> {
-                    strongBoxBacked = false
-                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = tryUnlockedRequired)
-                }
-
-                tryUnlockedRequired -> {
-                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = false)
-                }
-
-                else -> {
-                    throw e
-                }
+            if (tryStrongBox) {
+                strongBoxBacked = false
+                generateKey(alias, biometricPerUse, tryStrongBox = false)
+            } else {
+                throw e
             }
         } catch (e: InvalidAlgorithmParameterException) {
-            when {
-                tryStrongBox -> {
-                    strongBoxBacked = false
-                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = tryUnlockedRequired)
-                }
-
-                tryUnlockedRequired -> {
-                    generateKey(alias, biometricPerUse, tryStrongBox = false, tryUnlockedRequired = false)
-                }
-
-                else -> {
-                    throw e
-                }
+            if (tryStrongBox) {
+                strongBoxBacked = false
+                generateKey(alias, biometricPerUse, tryStrongBox = false)
+            } else {
+                throw e
             }
         }
     }
