@@ -3,12 +3,15 @@ package id.biz.litexly.lirih.app
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,25 +20,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,14 +52,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import id.biz.litexly.lirih.app.core.security.AppLockReducer
 import id.biz.litexly.lirih.app.core.security.AppLockState
 import id.biz.litexly.lirih.app.core.security.AutoLockTimeout
@@ -71,6 +81,18 @@ import id.biz.litexly.lirih.app.core.theme.LirihMonoTextStyle
 import id.biz.litexly.lirih.app.core.theme.LirihMotion
 import id.biz.litexly.lirih.app.core.theme.LirihTheme
 import id.biz.litexly.lirih.app.core.theme.LocalLirihColors
+import id.biz.litexly.lirih.app.core.ui.CircleIconButton
+import id.biz.litexly.lirih.app.core.ui.FloatingPillNavBar
+import id.biz.litexly.lirih.app.core.ui.HairlineCard
+import id.biz.litexly.lirih.app.core.ui.LirihAmbientSurface
+import id.biz.litexly.lirih.app.core.ui.LirihComposeIcon
+import id.biz.litexly.lirih.app.core.ui.LirihDeviceIcon
+import id.biz.litexly.lirih.app.core.ui.LirihFolderBadge
+import id.biz.litexly.lirih.app.core.ui.LirihLogoMark
+import id.biz.litexly.lirih.app.core.ui.LirihOrb
+import id.biz.litexly.lirih.app.core.ui.LirihShareIcon
+import id.biz.litexly.lirih.app.core.ui.MetadataChip
+import id.biz.litexly.lirih.app.core.ui.SubScreenHeader
 import id.biz.litexly.lirih.app.feature.devices.presentation.DeviceListItem
 import id.biz.litexly.lirih.app.feature.devices.presentation.DevicesUiState
 import id.biz.litexly.lirih.app.feature.devices.presentation.SettingsUiState
@@ -112,11 +134,19 @@ private enum class AppDestination {
     ONBOARDING,
     LOCKED,
     NOTES,
+    NOTE_EDITOR,
+    QUICK_HUB,
     PAIRING,
     DEVICES,
     RECOVERY,
     SETTINGS,
     IMPORT_WA,
+}
+
+private enum class NoteFolderFilter {
+    ALL,
+    PENDING,
+    SYNCED,
 }
 
 @Composable
@@ -150,6 +180,8 @@ fun LirihApp(
         var pinSaltHex by remember { mutableStateOf(initialSnapshot?.pinSaltHex.orEmpty()) }
         var pinHashHex by remember { mutableStateOf(initialSnapshot?.pinHashHex.orEmpty()) }
         var recoveryEntropyHex by remember { mutableStateOf(initialSnapshot?.recoveryEntropyHex.orEmpty()) }
+        var activeNoteId by remember { mutableStateOf<String?>(null) }
+        var activeFolder by remember { mutableStateOf(NoteFolderFilter.ALL) }
         var lockState by remember {
             mutableStateOf(
                 AppLockState(
@@ -278,10 +310,51 @@ fun LirihApp(
             destination = AppDestination.RECOVERY
         }
 
-        Surface(
-            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
+        fun triggerSync() {
+            if (serverUrl.isBlank()) {
+                syncStatusMessage = "Configure a Sync Server URL in Settings first."
+            } else {
+                coroutineScope.launch {
+                    val healthy = platformCrypto.checkServerHealth(serverUrl)
+                    if (healthy) {
+                        val (next, _) = NotesReducer.reduce(notesState, NotesIntent.MarkAllSynced)
+                        notesState = next
+                        persistSnapshot(nextNotes = next)
+                        syncStatusMessage = "Synced with server ✓"
+                    } else {
+                        syncStatusMessage = "Server unreachable — notes remain encrypted locally."
+                    }
+                }
+            }
+        }
+
+        fun dispatchNoteIntent(intent: NotesIntent) {
+            val (next, effect) = NotesReducer.reduce(notesState, intent)
+            notesState = next
+            if (intent is NotesIntent.SendNote ||
+                intent is NotesIntent.EditNote ||
+                intent is NotesIntent.DeleteNote ||
+                intent is NotesIntent.MarkSynced ||
+                intent is NotesIntent.MarkAllSynced ||
+                intent is NotesIntent.DismissRecoveryNudge
+            ) {
+                val err = persistSnapshot(nextNotes = next)
+                if (err != null) syncStatusMessage = err
+            }
+            when (effect) {
+                is NotesEffect.CopyToSensitiveClipboard -> {
+                    clipboard.copySensitive(effect.text, settingsState.clipboardAutoClearEnabled)
+                }
+
+                is NotesEffect.RequestRevokeReAuth -> {
+                    destination = AppDestination.DEVICES
+                }
+
+                null -> {}
+            }
+        }
+
+        LirihAmbientSurface(modifier = Modifier.safeDrawingPadding()) {
             when (destination) {
                 AppDestination.ONBOARDING -> {
                     OnboardingScreen(
@@ -365,61 +438,94 @@ fun LirihApp(
                 }
 
                 AppDestination.NOTES -> {
-                    NotesScreen(
+                    HomeNotesScreen(
                         state = notesState,
+                        activeFolder = activeFolder,
                         serverUrl = serverUrl,
                         syncStatusMessage = syncStatusMessage,
-                        nowMsProvider = nowMsProvider,
-                        onSyncNow = {
-                            if (serverUrl.isBlank()) {
-                                syncStatusMessage = "Configure a Sync Server URL in Settings first."
-                            } else {
-                                coroutineScope.launch {
-                                    val healthy = platformCrypto.checkServerHealth(serverUrl)
-                                    if (healthy) {
-                                        val (next, _) = NotesReducer.reduce(notesState, NotesIntent.MarkAllSynced)
-                                        notesState = next
-                                        persistSnapshot(nextNotes = next)
-                                        syncStatusMessage = "Synced with server ✓"
-                                    } else {
-                                        syncStatusMessage = "Server unreachable — notes remain safely encrypted locally."
-                                    }
-                                }
-                            }
+                        onSelectFolder = { activeFolder = it },
+                        onOpenNote = { note ->
+                            activeNoteId = note.id
+                            destination = AppDestination.NOTE_EDITOR
                         },
-                        onIntent = { intent ->
-                            val (next, effect) = NotesReducer.reduce(notesState, intent)
-                            notesState = next
-                            if (intent is NotesIntent.SendNote ||
-                                intent is NotesIntent.EditNote ||
-                                intent is NotesIntent.DeleteNote ||
-                                intent is NotesIntent.MarkSynced ||
-                                intent is NotesIntent.MarkAllSynced ||
-                                intent is NotesIntent.DismissRecoveryNudge
-                            ) {
-                                val err = persistSnapshot(nextNotes = next)
-                                if (err != null) syncStatusMessage = err
-                            }
-                            when (effect) {
-                                is NotesEffect.CopyToSensitiveClipboard -> {
-                                    clipboard.copySensitive(effect.text, settingsState.clipboardAutoClearEnabled)
-                                }
-
-                                is NotesEffect.RequestRevokeReAuth -> {
-                                    destination = AppDestination.DEVICES
-                                }
-
-                                null -> {}
-                            }
+                        onNewNote = {
+                            activeNoteId = null
+                            destination = AppDestination.NOTE_EDITOR
                         },
-                        onNavigate = { target ->
+                        onSyncNow = { triggerSync() },
+                        onOpenQuickHub = { destination = AppDestination.QUICK_HUB },
+                        onOpenDevices = { destination = AppDestination.DEVICES },
+                        onOpenRecovery = { openRecoveryScreen() },
+                        onOpenSettings = {
                             syncStatusMessage = null
-                            if (target == AppDestination.RECOVERY) {
-                                openRecoveryScreen()
-                            } else {
-                                destination = target
-                            }
+                            destination = AppDestination.SETTINGS
                         },
+                        onIntent = { dispatchNoteIntent(it) },
+                    )
+                }
+
+                AppDestination.NOTE_EDITOR -> {
+                    val existing = notesState.notes.firstOrNull { it.id == activeNoteId }
+                    NoteEditorScreen(
+                        note = existing,
+                        onCopy = { body -> clipboard.copySensitive(body, settingsState.clipboardAutoClearEnabled) },
+                        onSave = { newBody ->
+                            val trimmed = newBody.trim()
+                            if (trimmed.isNotEmpty()) {
+                                if (existing != null) {
+                                    dispatchNoteIntent(NotesIntent.EditNote(existing.id, trimmed))
+                                } else {
+                                    dispatchNoteIntent(NotesIntent.ComposerChanged(trimmed))
+                                    dispatchNoteIntent(NotesIntent.SendNote(nowMs = nowMsProvider()))
+                                }
+                            }
+                            activeNoteId = null
+                            destination = AppDestination.NOTES
+                        },
+                        onDelete = {
+                            if (existing != null) {
+                                dispatchNoteIntent(NotesIntent.DeleteNote(existing.id))
+                            }
+                            activeNoteId = null
+                            destination = AppDestination.NOTES
+                        },
+                        onBack = {
+                            activeNoteId = null
+                            destination = AppDestination.NOTES
+                        },
+                    )
+                }
+
+                AppDestination.QUICK_HUB -> {
+                    QuickHubScreen(
+                        notes = notesState.notes,
+                        onOpenNote = { note ->
+                            activeNoteId = note.id
+                            destination = AppDestination.NOTE_EDITOR
+                        },
+                        onQuickCreate = { text ->
+                            dispatchNoteIntent(NotesIntent.ComposerChanged(text))
+                            dispatchNoteIntent(NotesIntent.SendNote(nowMs = nowMsProvider()))
+                            destination = AppDestination.NOTES
+                        },
+                        onOpenNewNote = {
+                            activeNoteId = null
+                            destination = AppDestination.NOTE_EDITOR
+                        },
+                        onOpenPair = { destination = AppDestination.PAIRING },
+                        onOpenImportWa = {
+                            importState = ImportWaUiState()
+                            importError = null
+                            pendingImportBodies = emptyList()
+                            destination = AppDestination.IMPORT_WA
+                        },
+                        onOpenRecovery = { openRecoveryScreen() },
+                        onLockNow = {
+                            lockState = lockState.copy(isLocked = true)
+                            unlockError = null
+                            destination = AppDestination.LOCKED
+                        },
+                        onBack = { destination = AppDestination.NOTES },
                     )
                 }
 
@@ -477,6 +583,7 @@ fun LirihApp(
                 AppDestination.DEVICES -> {
                     DevicesScreen(
                         state = devicesState,
+                        onPairNew = { destination = AppDestination.PAIRING },
                         onRevoke = { id ->
                             val nextDevices =
                                 devicesState.copy(
@@ -518,9 +625,9 @@ fun LirihApp(
                             serverUrl = trimmed
                             persistSnapshot(nextServerUrl = trimmed)
                         },
-                        onTestServerConnection = { url ->
-                            platformCrypto.checkServerHealth(url)
-                        },
+                        onTestServerConnection = { url -> platformCrypto.checkServerHealth(url) },
+                        onOpenPairing = { destination = AppDestination.PAIRING },
+                        onOpenDevices = { destination = AppDestination.DEVICES },
                         onOpenRecoveryKey = { openRecoveryScreen() },
                         onOpenImportWa = {
                             importState = ImportWaUiState()
@@ -556,7 +663,8 @@ fun LirihApp(
                             unlockError = null
                             destination = AppDestination.LOCKED
                         },
-                        onBack = { destination = AppDestination.NOTES },
+                        onHome = { destination = AppDestination.NOTES },
+                        onOrbClick = { destination = AppDestination.QUICK_HUB },
                     )
                 }
 
@@ -647,35 +755,47 @@ private fun OnboardingScreen(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
-        Text(text = "Lirih", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LirihLogoMark(modifier = Modifier.size(28.dp))
+            Text(text = "lirih", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Encrypted notes to yourself, on every device you own.",
-            style = MaterialTheme.typography.titleMedium,
+            text = "Private notes\nthat stay yours.",
+            style = MaterialTheme.typography.displaySmall,
+            color = MaterialTheme.colorScheme.onSurface,
         )
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-            shape = MaterialTheme.shapes.large,
+        Text(
+            text = "End-to-end encrypted notes to yourself, synced across every device you own.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HairlineCard(
+            backgroundColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 text =
                     "Honest limit: your Vault Key is 256-bit random and never leaves your devices. " +
                         "If you lose every device AND your 24-word Recovery Key, your notes are gone permanently.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(16.dp),
             )
         }
         OutlinedSecureTextField(
             state = pinState,
             label = { Text("Create PIN (6+ digits) or passphrase") },
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedSecureTextField(
             state = confirmPinState,
             label = { Text("Confirm PIN or passphrase") },
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         )
         (localError ?: errorMessage)?.let { msg ->
@@ -698,7 +818,8 @@ private fun OnboardingScreen(
                 }
             },
             enabled = pinState.text.length >= 6 && confirmPinState.text.length >= 6,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
         ) {
             Text("Create Encrypted Vault")
         }
@@ -718,14 +839,22 @@ private fun UnlockScreen(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text = "Vault Locked", style = MaterialTheme.typography.headlineMedium)
+        LirihOrb(size = 76.dp)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = "Vault Locked", style = MaterialTheme.typography.headlineLarge)
+        Text(
+            text = "Enter your PIN or use biometrics to decrypt.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedSecureTextField(
             state = pinState,
             label = { Text("PIN or passphrase") },
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         )
         errorMessage?.let { msg ->
@@ -739,14 +868,16 @@ private fun UnlockScreen(
         Button(
             onClick = { onUnlocked(pinState.text.toString()) },
             enabled = pinState.text.length >= 6,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
         ) {
             Text("Unlock")
         }
         if (biometric.isAvailable()) {
             OutlinedButton(
                 onClick = onBiometricUnlock,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             ) {
                 Text("Unlock with Biometrics")
             }
@@ -755,79 +886,420 @@ private fun UnlockScreen(
 }
 
 @Composable
-private fun NotesScreen(
+private fun HomeNotesScreen(
     state: NotesUiState,
+    activeFolder: NoteFolderFilter,
     serverUrl: String,
     syncStatusMessage: String?,
-    nowMsProvider: () -> Long,
+    onSelectFolder: (NoteFolderFilter) -> Unit,
+    onOpenNote: (NoteBubbleItem) -> Unit,
+    onNewNote: () -> Unit,
     onSyncNow: () -> Unit,
+    onOpenQuickHub: () -> Unit,
+    onOpenDevices: () -> Unit,
+    onOpenRecovery: () -> Unit,
+    onOpenSettings: () -> Unit,
     onIntent: (NotesIntent) -> Unit,
-    onNavigate: (AppDestination) -> Unit,
 ) {
-    val focusRequester = remember { FocusRequester() }
-    val listState = rememberLazyListState()
-    val extColors = LocalLirihColors.current
-    var editingNote by remember { mutableStateOf<NoteBubbleItem?>(null) }
-    var editDraft by remember { mutableStateOf("") }
-    var deletingNote by remember { mutableStateOf<NoteBubbleItem?>(null) }
-
-    // §6: cursor focused immediately in input when opening the app
-    LaunchedEffect(Unit) {
-        withFrameNanos {}
-        try {
-            focusRequester.requestFocus()
-        } catch (_: IllegalStateException) {
-            // FocusRequester not yet attached on first subcomposition frame
+    val ext = LocalLirihColors.current
+    val pendingCount = state.notes.count { it.syncStatus == NoteSyncStatus.PENDING_CLOCK }
+    val syncedCount = state.notes.count { it.syncStatus == NoteSyncStatus.SYNCED_CHECK }
+    val folderNotes =
+        when (activeFolder) {
+            NoteFolderFilter.ALL -> state.visibleNotes
+            NoteFolderFilter.PENDING -> state.visibleNotes.filter { it.syncStatus == NoteSyncStatus.PENDING_CLOCK }
+            NoteFolderFilter.SYNCED -> state.visibleNotes.filter { it.syncStatus == NoteSyncStatus.SYNCED_CHECK }
         }
-    }
+    val orderedNotes = folderNotes.asReversed()
+    val leftCol = orderedNotes.filterIndexed { i, _ -> i % 2 == 0 }
+    val rightCol = orderedNotes.filterIndexed { i, _ -> i % 2 == 1 }
 
-    LaunchedEffect(state.visibleNotes.size) {
-        if (state.visibleNotes.isNotEmpty()) {
-            listState.animateScrollToItem(state.visibleNotes.lastIndex)
-        }
-    }
-
-    editingNote?.let { target ->
-        AlertDialog(
-            onDismissRequest = { editingNote = null },
-            title = { Text("Edit Note") },
-            text = {
-                OutlinedTextField(
-                    value = editDraft,
-                    onValueChange = { editDraft = it },
-                    minLines = 3,
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Top bar matching reference #1
+            item(key = "header") {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onIntent(NotesIntent.EditNote(target.id, editDraft))
-                        editingNote = null
-                    },
-                    enabled = editDraft.isNotBlank(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Save")
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LirihLogoMark(modifier = Modifier.size(20.dp))
+                            Text(
+                                text = "lirih",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = "Private notes to yourself",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircleIconButton(contentDescription = "Trusted devices", onClick = onOpenDevices) {
+                            LirihDeviceIcon()
+                        }
+                        CircleIconButton(contentDescription = "New note", onClick = onNewNote) {
+                            LirihComposeIcon()
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingNote = null }) {
-                    Text("Cancel")
+            }
+
+            // Bold hero headline
+            item(key = "hero") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Manage your notes\nand tasks !",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (state.isSearchActive) {
+                        OutlinedTextField(
+                            value = state.searchQuery,
+                            onValueChange = { onIntent(NotesIntent.SearchQueryChanged(it)) },
+                            placeholder = { Text("Search locally (never leaves device)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
-            },
+            }
+
+            // Banner / Status card (like "Today's quote!")
+            item(key = "status-card") {
+                when {
+                    state.newDeviceBanner != null -> {
+                        val banner = state.newDeviceBanner
+                        HairlineCard(
+                            backgroundColor = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "New device: ${banner.displayName}",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = { onIntent(NotesIntent.RevokeBannerDevice(banner.deviceId)) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                ) {
+                                    Text("Revoke")
+                                }
+                            }
+                        }
+                    }
+
+                    state.shouldNudgeRecoveryKey -> {
+                        HairlineCard(
+                            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                            onClick = onOpenRecovery,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Back up Recovery Key",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                    Text(
+                                        text = "Write down your 24 BIP39 words offline.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                                    )
+                                }
+                                Text("Open →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                            }
+                        }
+                    }
+
+                    else -> {
+                        HairlineCard(
+                            backgroundColor = MaterialTheme.colorScheme.surface,
+                            onClick = { if (serverUrl.isNotBlank()) onSyncNow() else onNewNote() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(ext.cardMuted),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (pendingCount > 0) "◷" else "✓",
+                                        fontSize = 18.sp,
+                                        color = if (pendingCount > 0) MaterialTheme.colorScheme.onSurface else ext.success,
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text =
+                                            when {
+                                                syncStatusMessage != null -> syncStatusMessage
+                                                serverUrl.isBlank() -> "Encrypted locally on device"
+                                                pendingCount > 0 -> "$pendingCount note(s) waiting to sync"
+                                                else -> "All notes encrypted & synced"
+                                            },
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        text =
+                                            if (serverUrl.isBlank()) {
+                                                "Tap to capture a note, or add a sync server in Settings."
+                                            } else {
+                                                "Tap to check server & sync your vault."
+                                            },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Two-column bento cards matching reference #1
+            if (orderedNotes.isEmpty()) {
+                item(key = "empty-bento") {
+                    HairlineCard(
+                        backgroundColor = ext.cardMuted,
+                        onClick = onNewNote,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("Your first private note", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Tap here or the compose button to write a note or checklist.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                item(key = "bento-grid") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            leftCol.forEach { note ->
+                                BentoNoteCard(note = note, muted = false, onClick = { onOpenNote(note) })
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            rightCol.forEachIndexed { idx, note ->
+                                BentoNoteCard(note = note, muted = idx % 2 == 0, onClick = { onOpenNote(note) })
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Folders section matching reference #1
+            item(key = "folders") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Folders",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        LirihFolderBadge(
+                            title = "All Notes",
+                            countLabel = "${state.notes.size} Notes",
+                            selected = activeFolder == NoteFolderFilter.ALL,
+                            onClick = { onSelectFolder(NoteFolderFilter.ALL) },
+                        )
+                        LirihFolderBadge(
+                            title = "Pending",
+                            countLabel = "$pendingCount Notes",
+                            selected = activeFolder == NoteFolderFilter.PENDING,
+                            onClick = { onSelectFolder(NoteFolderFilter.PENDING) },
+                        )
+                        LirihFolderBadge(
+                            title = "Synced",
+                            countLabel = "$syncedCount Notes",
+                            selected = activeFolder == NoteFolderFilter.SYNCED,
+                            onClick = { onSelectFolder(NoteFolderFilter.SYNCED) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Floating pill bottom navigation matching reference #1 & #2
+        FloatingPillNavBar(
+            isHomeSelected = true,
+            onHomeClick = { onSelectFolder(NoteFolderFilter.ALL) },
+            onOrbClick = onOpenQuickHub,
+            onSettingsClick = onOpenSettings,
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
+}
 
-    deletingNote?.let { target ->
+@Composable
+private fun BentoNoteCard(
+    note: NoteBubbleItem,
+    muted: Boolean,
+    onClick: () -> Unit,
+) {
+    val ext = LocalLirihColors.current
+    val lines = note.body.lines().filter { it.isNotBlank() }
+    val title = lines.firstOrNull() ?: "Untitled note"
+    val previewLines = lines.drop(1).take(5)
+
+    HairlineCard(
+        backgroundColor = if (muted) ext.cardMuted else MaterialTheme.colorScheme.surface,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (previewLines.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    previewLines.forEach { line ->
+                        val trimmed = line.trim()
+                        val checked = trimmed.startsWith("[x] ", ignoreCase = true)
+                        val unchecked = trimmed.startsWith("[ ] ")
+                        if (checked || unchecked) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = if (checked) "☑" else "☐",
+                                    color =
+                                        if (checked) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    fontSize = 12.sp,
+                                )
+                                Text(
+                                    text = trimmed.drop(4),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    textDecoration = if (checked) TextDecoration.LineThrough else TextDecoration.None,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = trimmed,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) "✓ Synced" else "◷ Pending",
+                style = MaterialTheme.typography.labelSmall,
+                color =
+                    if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) {
+                        ext.success
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                    },
+            )
+        }
+    }
+}
+
+/** Note Detail & Editor screen matching reference #3–#6. */
+@Composable
+private fun NoteEditorScreen(
+    note: NoteBubbleItem?,
+    onCopy: (String) -> Unit,
+    onSave: (String) -> Unit,
+    onDelete: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val ext = LocalLirihColors.current
+    val initialLines = note?.body?.lines().orEmpty()
+    val titleState = rememberTextFieldState(initialLines.firstOrNull().orEmpty())
+    val bodyState = rememberTextFieldState(initialLines.drop(1).joinToString("\n"))
+    var confirmDelete by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(note?.id) {
+        if (note == null) {
+            withFrameNanos {}
+            try {
+                focusRequester.requestFocus()
+            } catch (_: IllegalStateException) {
+                // ignore first frame race
+            }
+        }
+    }
+
+    if (confirmDelete) {
         AlertDialog(
-            onDismissRequest = { deletingNote = null },
+            onDismissRequest = { confirmDelete = false },
             title = { Text("Delete Note?") },
             text = { Text("This removes the note from your encrypted vault.") },
             confirmButton = {
                 Button(
                     onClick = {
-                        onIntent(NotesIntent.DeleteNote(target.id))
-                        deletingNote = null
+                        confirmDelete = false
+                        onDelete()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) {
@@ -835,230 +1307,337 @@ private fun NotesScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingNote = null }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
             },
         )
     }
 
-    Scaffold(
-        topBar = {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(text = "Lirih", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        TextButton(onClick = { onIntent(NotesIntent.ToggleSearch(!state.isSearchActive)) }) {
-                            Text("Search")
-                        }
-                        if (serverUrl.isNotBlank()) {
-                            TextButton(onClick = onSyncNow) {
-                                Text("Sync")
-                            }
-                        }
-                        TextButton(onClick = { onNavigate(AppDestination.PAIRING) }) {
-                            Text("Pair")
-                        }
-                        TextButton(onClick = { onNavigate(AppDestination.DEVICES) }) {
-                            Text("Devices")
-                        }
-                        TextButton(onClick = { onNavigate(AppDestination.SETTINGS) }) {
-                            Text("Settings")
+    fun combined(): String {
+        val t = titleState.text.toString().trim()
+        val b = bodyState.text.toString()
+        return if (b.isBlank()) t else "$t\n$b"
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(
+            title =
+                titleState.text
+                    .toString()
+                    .ifBlank { if (note == null) "New note" else "Untitled" }
+                    .take(24),
+            onBack = {
+                val content = combined()
+                if (content.isNotBlank()) onSave(content) else onBack()
+            },
+            trailing = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (note != null) {
+                        CircleIconButton(contentDescription = "Copy note", onClick = { onCopy(combined()) }) {
+                            LirihShareIcon()
                         }
                     }
+                    Button(
+                        onClick = { onSave(combined()) },
+                        enabled = combined().isNotBlank(),
+                        shape = RoundedCornerShape(22.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text("Save", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
-                syncStatusMessage?.let { status ->
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                AnimatedVisibility(
-                    visible = state.isSearchActive,
-                    enter = fadeIn(LirihMotion.effectsDefault()),
-                    exit = fadeOut(LirihMotion.effectsDefault()),
-                ) {
-                    OutlinedTextField(
-                        value = state.searchQuery,
-                        onValueChange = { onIntent(NotesIntent.SearchQueryChanged(it)) },
-                        placeholder = { Text("Search locally (never leaves device)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
-                }
-            }
-        },
-        bottomBar = {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = state.composerText,
-                    onValueChange = { onIntent(NotesIntent.ComposerChanged(it)) },
-                    placeholder = { Text("Note to self…") },
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .focusRequester(focusRequester),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = { onIntent(NotesIntent.SendNote(nowMs = nowMsProvider())) },
-                    enabled = state.composerText.isNotBlank(),
-                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Send encrypted note" },
-                ) {
-                    Text("Send")
-                }
-            }
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            },
+        )
+
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            state.newDeviceBanner?.let { banner ->
-                item(key = "new-device-banner") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                        shape = MaterialTheme.shapes.large,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "New device added: ${banner.displayName}",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            Button(
-                                onClick = { onIntent(NotesIntent.RevokeBannerDevice(banner.deviceId)) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("Revoke")
-                            }
-                        }
-                    }
+            // Subtle metadata rows matching reference #3
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(
+                        text = "Status",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(68.dp),
+                    )
+                    val synced = note?.syncStatus == NoteSyncStatus.SYNCED_CHECK
+                    MetadataChip(
+                        label = if (synced) "✓ Synced" else "◷ Local / Pending",
+                        containerColor = if (synced) ext.successContainer else ext.cardMuted,
+                        contentColor = if (synced) ext.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(
+                        text = "Security",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(68.dp),
+                    )
+                    MetadataChip(
+                        label = "E2EE · Hardware Keystore",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
                 }
             }
 
-            if (state.shouldNudgeRecoveryKey) {
-                item(key = "recovery-nudge") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                        shape = MaterialTheme.shapes.large,
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Back up your 24-word Recovery Key",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Button(
-                                onClick = { onNavigate(AppDestination.RECOVERY) },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("Back up")
-                            }
-                        }
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(4.dp))
 
-            if (state.visibleNotes.isEmpty()) {
-                item(key = "empty-notes") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                        shape = MaterialTheme.shapes.large,
-                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                    ) {
+            BasicTextField(
+                state = titleState,
+                textStyle = MaterialTheme.typography.headlineMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                decorator = { inner ->
+                    if (titleState.text.isEmpty()) {
                         Text(
-                            text =
-                                if (state.searchQuery.isNotBlank()) {
-                                    "No local notes match \"${state.searchQuery}\"."
-                                } else {
-                                    "Your encrypted vault is ready. Write a note below to get started."
-                                },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp),
+                            text = "Title",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                         )
                     }
-                }
-            }
+                    inner()
+                },
+            )
 
-            items(state.visibleNotes, key = { it.id }) { note ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text(text = note.body, style = MaterialTheme.typography.bodyLarge)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) "✓ Synced" else "◷ Pending",
-                                style = MaterialTheme.typography.labelSmall,
-                                color =
-                                    if (note.syncStatus == NoteSyncStatus.SYNCED_CHECK) {
-                                        extColors.success
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(
-                                    onClick = { onIntent(NotesIntent.CopyNote(note.id)) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) {
-                                    Text("Copy")
-                                }
-                                TextButton(
-                                    onClick = {
-                                        editDraft = note.body
-                                        editingNote = note
-                                    },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) {
-                                    Text("Edit")
-                                }
-                                TextButton(
-                                    onClick = { deletingNote = note },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) {
-                                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                                }
+            BasicTextField(
+                state = bodyState,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
+                decorator = { inner ->
+                    if (bodyState.text.isEmpty()) {
+                        Text(
+                            text = "Write your private note, or tap Checklist below…",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        )
+                    }
+                    inner()
+                },
+            )
+
+            // Interactive checklist preview lines
+            val currentBody = bodyState.text.toString()
+            val checkLines =
+                currentBody.lines().withIndex().filter { (_, l) ->
+                    l.trim().startsWith("[ ] ") || l.trim().startsWith("[x] ", ignoreCase = true)
+                }
+            if (checkLines.isNotEmpty()) {
+                HairlineCard(backgroundColor = ext.cardMuted, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Interactive checklist",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        checkLines.forEach { (idx, line) ->
+                            val isChecked = line.trim().startsWith("[x] ", ignoreCase = true)
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            val all = currentBody.lines().toMutableList()
+                                            val raw = all[idx].trim()
+                                            all[idx] = if (isChecked) "[ ] ${raw.drop(4)}" else "[x] ${raw.drop(4)}"
+                                            bodyState.setTextAndPlaceCursorAtEnd(all.joinToString("\n"))
+                                        }.padding(vertical = 4.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = if (isChecked) "☑" else "☐",
+                                    color =
+                                        if (isChecked) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                )
+                                Text(
+                                    text = line.trim().drop(4),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None,
+                                )
                             }
                         }
                     }
                 }
             }
+        }
+
+        // Floating formatting toolbar pill matching reference #3-#6
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, ext.hairline),
+                modifier = Modifier.shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black.copy(alpha = 0.06f)),
+            ) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(onClick = {
+                        val b = bodyState.text.toString()
+                        bodyState.setTextAndPlaceCursorAtEnd(if (b.isBlank()) "[ ] " else "$b\n[ ] ")
+                    }) {
+                        Text("Checklist")
+                    }
+                    TextButton(onClick = {
+                        val b = bodyState.text.toString()
+                        bodyState.setTextAndPlaceCursorAtEnd(if (b.isBlank()) "• " else "$b\n• ")
+                    }) {
+                        Text("Bullet")
+                    }
+                    TextButton(onClick = { bodyState.setTextAndPlaceCursorAtEnd("${bodyState.text}**bold**") }) {
+                        Text("B", fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = { bodyState.setTextAndPlaceCursorAtEnd("${bodyState.text}_italic_") }) {
+                        Text("I")
+                    }
+                    if (note != null) {
+                        TextButton(onClick = { confirmDelete = true }) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Local Quick Hub inspired by reference #7 (100% on-device, zero cloud AI, I-16). */
+@Composable
+private fun QuickHubScreen(
+    notes: List<NoteBubbleItem>,
+    onOpenNote: (NoteBubbleItem) -> Unit,
+    onQuickCreate: (String) -> Unit,
+    onOpenNewNote: () -> Unit,
+    onOpenPair: () -> Unit,
+    onOpenImportWa: () -> Unit,
+    onOpenRecovery: () -> Unit,
+    onLockNow: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val matches =
+        if (query.isBlank()) {
+            emptyList()
+        } else {
+            notes.filter { it.body.contains(query.trim(), ignoreCase = true) }.take(6)
+        }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SubScreenHeader(title = "Quick Hub", onBack = onBack)
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(text = "Hey there 👋", style = MaterialTheme.typography.headlineMedium)
+        Text(
+            text = "Search locally or capture an encrypted note.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(22.dp))
+        LirihOrb(size = 148.dp)
+        Spacer(modifier = Modifier.height(24.dp))
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search locally or type a quick note…") },
+            singleLine = true,
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+        )
+
+        if (query.isNotBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = { onQuickCreate(query) },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).heightIn(min = 48.dp),
+            ) {
+                Text("Save \"${query.take(24)}\" as Note")
+            }
+            if (matches.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Local matches", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    matches.forEach { n ->
+                        HairlineCard(onClick = { onOpenNote(n) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text =
+                                    n.body
+                                        .lines()
+                                        .firstOrNull()
+                                        .orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+        // Quick action chips matching reference #7
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickChip("Create new note", onOpenNewNote, Modifier.weight(1f))
+                QuickChip("Pair a device", onOpenPair, Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickChip("Import WhatsApp", onOpenImportWa, Modifier.weight(1f))
+                QuickChip("Recovery Key", onOpenRecovery, Modifier.weight(1f))
+            }
+            OutlinedButton(
+                onClick = onLockNow,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Lock Vault Now")
+            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun QuickChip(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    HairlineCard(onClick = onClick, modifier = modifier) {
+        Box(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1106,128 +1685,131 @@ private fun PairingScreen(
         }
     }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(text = "Pair a New Device", style = MaterialTheme.typography.headlineSmall)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-            Text(
-                text = PairingUiState.QR_WARNING_COPY,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(14.dp),
-            )
-        }
-        when (state.stage) {
-            PairingStage.REAUTH_REQUIRED -> {
-                Button(
-                    onClick = onStartSession,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) {
-                    Text("Generate Ephemeral Pairing QR (90s)")
-                }
-                Text(text = "Or join an existing device by pasting its session payload:", style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
-                    value = joinDeviceName,
-                    onValueChange = { joinDeviceName = it },
-                    label = { Text("Device label (e.g. MacBook / Pixel)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(title = "Pair Device", onBack = onBack)
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            HairlineCard(backgroundColor = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = PairingUiState.QR_WARNING_COPY,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(14.dp),
                 )
-                OutlinedTextField(
-                    value = joinPayload,
-                    onValueChange = { joinPayload = it },
-                    label = { Text("Pairing payload (lirih-v1:...)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedButton(
-                    onClick = { onJoinPayload(joinPayload, joinDeviceName) },
-                    enabled = joinPayload.trim().startsWith("lirih-v1:"),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("Verify 6-Digit SAS Code")
-                }
             }
-
-            PairingStage.SHOWING_QR -> {
-                Text(text = "Expires in ${state.remainingSeconds}s", style = MaterialTheme.typography.titleMedium)
-                val qrMatrix = remember(state.qrPayloadText, qrEncoder) { qrEncoder.encode(state.qrPayloadText) }
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    QrCodeCanvas(matrix = qrMatrix)
-                }
-                OutlinedButton(
-                    onClick = { onCopyPayload(state.qrPayloadText) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("Copy Session Payload (Auto-Clears)")
-                }
-                Button(
-                    onClick = onPeerScanned,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                ) {
-                    Text("Continue to 6-Digit SAS Verification")
-                }
-            }
-
-            PairingStage.CONFIRM_SAS -> {
-                Text(text = "Verify 6-digit code matches both screens:", style = MaterialTheme.typography.titleMedium)
-                Text(text = state.sasCode, style = LirihMonoTextStyle.copy(fontSize = MaterialTheme.typography.headlineLarge.fontSize))
-                LinearProgressIndicator(
-                    progress = { state.holdProgressFraction },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onPress = {
-                                        holding = true
-                                        tryAwaitRelease()
-                                        holding = false
-                                    },
-                                )
-                            },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Hold 1.5s to Confirm Device",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        style = MaterialTheme.typography.labelLarge,
+            when (state.stage) {
+                PairingStage.REAUTH_REQUIRED -> {
+                    Button(
+                        onClick = onStartSession,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) {
+                        Text("Generate Ephemeral Pairing QR (90s)")
+                    }
+                    Text("Or join an existing device by pasting its session payload:", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(
+                        value = joinDeviceName,
+                        onValueChange = { joinDeviceName = it },
+                        label = { Text("Device label (e.g. MacBook / Pixel)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = joinPayload,
+                        onValueChange = { joinPayload = it },
+                        label = { Text("Pairing payload (lirih-v1:...)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(
+                        onClick = { onJoinPayload(joinPayload, joinDeviceName) },
+                        enabled = joinPayload.trim().startsWith("lirih-v1:"),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Verify 6-Digit SAS Code")
+                    }
+                }
+
+                PairingStage.SHOWING_QR -> {
+                    Text(text = "Expires in ${state.remainingSeconds}s", style = MaterialTheme.typography.titleMedium)
+                    val qrMatrix = remember(state.qrPayloadText, qrEncoder) { qrEncoder.encode(state.qrPayloadText) }
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        QrCodeCanvas(matrix = qrMatrix)
+                    }
+                    OutlinedButton(
+                        onClick = { onCopyPayload(state.qrPayloadText) },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Copy Session Payload (Auto-Clears)")
+                    }
+                    Button(
+                        onClick = onPeerScanned,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Continue to 6-Digit SAS Verification")
+                    }
+                }
+
+                PairingStage.CONFIRM_SAS -> {
+                    Text("Verify 6-digit code matches both screens:", style = MaterialTheme.typography.titleMedium)
+                    Text(text = state.sasCode, style = LirihMonoTextStyle.copy(fontSize = MaterialTheme.typography.headlineLarge.fontSize))
+                    LinearProgressIndicator(progress = { state.holdProgressFraction }, modifier = Modifier.fillMaxWidth())
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onPress = {
+                                            holding = true
+                                            tryAwaitRelease()
+                                            holding = false
+                                        },
+                                    )
+                                },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Hold 1.5s to Confirm Device",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+
+                PairingStage.COMPLETED -> {
+                    Text("Device paired! Added to Trusted Devices with 24-hour probation.", color = LocalLirihColors.current.success)
+                }
+
+                PairingStage.EXPIRED -> {
+                    Text("QR expired. Generate a new one to try again.")
+                    Button(
+                        onClick = onStartSession,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Generate New QR (90s)")
+                    }
+                }
+
+                PairingStage.ABORTED_REUSE -> {
+                    Text("Pairing aborted: a second device attempted to reuse the QR.", color = MaterialTheme.colorScheme.error)
                 }
             }
-
-            PairingStage.COMPLETED -> {
-                Text("Device paired! Added to Trusted Devices with 24-hour probation.", color = LocalLirihColors.current.success)
-            }
-
-            PairingStage.EXPIRED -> {
-                Text("QR expired. Generate a new one to try again.")
-                Button(onClick = onStartSession, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Generate New QR (90s)")
-                }
-            }
-
-            PairingStage.ABORTED_REUSE -> {
-                Text("Pairing aborted: a second device attempted to reuse the QR.", color = MaterialTheme.colorScheme.error)
-            }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Back to Notes")
         }
     }
 }
@@ -1235,52 +1817,66 @@ private fun PairingScreen(
 @Composable
 private fun DevicesScreen(
     state: DevicesUiState,
+    onPairNew: () -> Unit,
     onRevoke: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(text = "Trusted Devices", style = MaterialTheme.typography.headlineSmall)
-        Text(text = DevicesUiState.REVOKE_HONEST_NOTE, style = MaterialTheme.typography.bodySmall)
-        state.devices.forEach { dev ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = dev.decryptedName, style = MaterialTheme.typography.titleMedium)
-                        val status =
-                            when {
-                                dev.isRevoked -> "Revoked"
-                                dev.inProbation -> "Probation (24h)"
-                                dev.isCurrentDevice -> "Active (this device)"
-                                else -> "Active"
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(
+            title = "Trusted Devices",
+            onBack = onBack,
+            trailing = {
+                Button(onClick = onPairNew, shape = RoundedCornerShape(20.dp)) { Text("Pair") }
+            },
+        )
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = DevicesUiState.REVOKE_HONEST_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.devices.forEach { dev ->
+                HairlineCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = dev.decryptedName, style = MaterialTheme.typography.titleMedium)
+                            val status =
+                                when {
+                                    dev.isRevoked -> "Revoked"
+                                    dev.inProbation -> "Probation (24h)"
+                                    dev.isCurrentDevice -> "Active (this device)"
+                                    else -> "Active"
+                                }
+                            Text(
+                                text = status,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!dev.isCurrentDevice && !dev.isRevoked) {
+                            Button(
+                                onClick = { onRevoke(dev.deviceId) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("Revoke")
                             }
-                        Text(text = status, style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (!dev.isCurrentDevice && !dev.isRevoked) {
-                        Button(
-                            onClick = { onRevoke(dev.deviceId) },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text("Revoke")
                         }
                     }
                 }
             }
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Back")
         }
     }
 }
@@ -1292,72 +1888,68 @@ private fun RecoveryScreen(
     onDone: () -> Unit,
     onBack: () -> Unit,
 ) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(text = "24-Word Recovery Key", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            text = "Write down these 24 BIP39 words offline in exact order. Never screenshot or store them in cloud notes.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                state.words.chunked(2).forEachIndexed { rowIdx, pair ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEachIndexed { colIdx, word ->
-                            val num = rowIdx * 2 + colIdx + 1
-                            Text(
-                                text = "${num.toString().padStart(2, ' ')}. $word",
-                                style = LirihMonoTextStyle,
-                                modifier = Modifier.weight(1f),
-                            )
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(title = "24-Word Recovery Key", onBack = onBack)
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = "Write down these 24 BIP39 words offline in exact order. Never screenshot or store them in cloud notes.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HairlineCard(backgroundColor = LocalLirihColors.current.cardMuted, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.words.chunked(2).forEachIndexed { rowIdx, pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEachIndexed { colIdx, word ->
+                                val num = rowIdx * 2 + colIdx + 1
+                                Text(
+                                    text = "${num.toString().padStart(2, ' ')}. $word",
+                                    style = LirihMonoTextStyle,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        if (state.verified) {
-            Text(
-                text = "Recovery Key backup verified ✓",
-                color = LocalLirihColors.current.success,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Button(onClick = onDone, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                Text("Done")
-            }
-        } else {
-            Text(
-                text = "Confirm you wrote them down by entering these 3 words:",
-                style = MaterialTheme.typography.titleSmall,
-            )
-            state.checkIndices.forEach { idx ->
-                OutlinedTextField(
-                    value = state.answers[idx].orEmpty(),
-                    onValueChange = { onIntent(RecoveryIntent.AnswerChanged(idx, it)) },
-                    label = { Text("Word #${idx + 1}") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+            if (state.verified) {
+                Text(
+                    text = "Recovery Key backup verified ✓",
+                    color = LocalLirihColors.current.success,
+                    style = MaterialTheme.typography.titleMedium,
                 )
-            }
-            state.errorMessage?.let { msg ->
-                Text(text = msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            }
-            Button(
-                onClick = { onIntent(RecoveryIntent.VerifyAnswers) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            ) {
-                Text("Verify Recovery Backup")
-            }
-            OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Later")
+                Button(onClick = onDone, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text("Done")
+                }
+            } else {
+                Text("Confirm you wrote them down by entering these 3 words:", style = MaterialTheme.typography.titleSmall)
+                state.checkIndices.forEach { idx ->
+                    OutlinedTextField(
+                        value = state.answers[idx].orEmpty(),
+                        onValueChange = { onIntent(RecoveryIntent.AnswerChanged(idx, it)) },
+                        label = { Text("Word #${idx + 1}") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                state.errorMessage?.let { msg ->
+                    Text(text = msg, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Button(
+                    onClick = { onIntent(RecoveryIntent.VerifyAnswers) },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                ) {
+                    Text("Verify Recovery Backup")
+                }
             }
         }
     }
@@ -1369,6 +1961,8 @@ private fun SettingsScreen(
     serverUrl: String,
     onSaveServerUrl: (String) -> Unit,
     onTestServerConnection: suspend (String) -> Boolean,
+    onOpenPairing: () -> Unit,
+    onOpenDevices: () -> Unit,
     onOpenRecoveryKey: () -> Unit,
     onOpenImportWa: () -> Unit,
     onToggleScreenshotProtection: (Boolean) -> Unit,
@@ -1376,143 +1970,179 @@ private fun SettingsScreen(
     onToggleNotifPreview: (Boolean) -> Unit,
     onToggleClipboardClear: (Boolean) -> Unit,
     onLockNow: () -> Unit,
-    onBack: () -> Unit,
+    onHome: () -> Unit,
+    onOrbClick: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var draftServerUrl by remember(serverUrl) { mutableStateOf(serverUrl) }
     var serverStatus by remember { mutableStateOf<String?>(null) }
     var serverStatusOk by remember { mutableStateOf(false) }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(text = "Security Settings", style = MaterialTheme.typography.headlineSmall)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Block screenshots (FLAG_SECURE)", modifier = Modifier.weight(1f))
-            Switch(checked = state.screenshotProtectionEnabled, onCheckedChange = onToggleScreenshotProtection)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Notification content preview", modifier = Modifier.weight(1f))
-            Switch(checked = state.notificationPreviewEnabled, onCheckedChange = onToggleNotifPreview)
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Sensitive clipboard auto-clear", modifier = Modifier.weight(1f))
-            Switch(checked = state.clipboardAutoClearEnabled, onCheckedChange = onToggleClipboardClear)
-        }
-        Text("Auto-lock timeout", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AutoLockTimeout.entries.forEach { option ->
-                val selected = state.autoLockTimeout == option
-                if (selected) {
-                    Button(onClick = { onSelectAutoLock(option) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(option.label)
-                    }
-                } else {
-                    OutlinedButton(onClick = { onSelectAutoLock(option) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(option.label)
+            Text(text = "Settings", style = MaterialTheme.typography.headlineLarge)
+            HairlineCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Privacy & Security", style = MaterialTheme.typography.titleSmall)
+                    SettingsSwitchRow("Block screenshots (FLAG_SECURE)", state.screenshotProtectionEnabled, onToggleScreenshotProtection)
+                    SettingsSwitchRow("Notification content preview", state.notificationPreviewEnabled, onToggleNotifPreview)
+                    SettingsSwitchRow("Sensitive clipboard auto-clear", state.clipboardAutoClearEnabled, onToggleClipboardClear)
+                }
+            }
+            HairlineCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Auto-lock timeout", style = MaterialTheme.typography.titleSmall)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AutoLockTimeout.entries.forEach { option ->
+                            val selected = state.autoLockTimeout == option
+                            if (selected) {
+                                Button(
+                                    onClick = { onSelectAutoLock(option) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(option.label)
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { onSelectAutoLock(option) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(option.label)
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-        Text("Sync Server", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
-            value = draftServerUrl,
-            onValueChange = {
-                draftServerUrl = it
-                serverStatus = null
-            },
-            label = { Text("Server URL (https://notes.example.com)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(
-                onClick = {
-                    onSaveServerUrl(draftServerUrl)
-                    serverStatusOk = true
-                    serverStatus = "Saved"
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Save URL")
-            }
-            OutlinedButton(
-                onClick = {
-                    val trimmed = draftServerUrl.trim()
-                    if (trimmed.isEmpty()) {
-                        serverStatusOk = false
-                        serverStatus = "Enter a server URL first."
-                    } else {
-                        serverStatusOk = false
-                        serverStatus = "Checking /healthz…"
-                        scope.launch {
-                            val ok = onTestServerConnection(trimmed)
-                            serverStatusOk = ok
-                            serverStatus =
-                                if (ok) {
-                                    "Connected (/healthz OK) ✓"
-                                } else if (trimmed.startsWith("http://")) {
-                                    "Unreachable (HTTPS required on Android)"
+            HairlineCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Sync Server", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(
+                        value = draftServerUrl,
+                        onValueChange = {
+                            draftServerUrl = it
+                            serverStatus = null
+                        },
+                        label = { Text("https://notes.example.com") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                onSaveServerUrl(draftServerUrl)
+                                serverStatusOk = true
+                                serverStatus = "Saved"
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Save URL")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val trimmed = draftServerUrl.trim()
+                                if (trimmed.isEmpty()) {
+                                    serverStatusOk = false
+                                    serverStatus = "Enter a server URL first."
                                 } else {
-                                    "Server unreachable"
+                                    serverStatusOk = false
+                                    serverStatus = "Checking /healthz…"
+                                    scope.launch {
+                                        val ok = onTestServerConnection(trimmed)
+                                        serverStatusOk = ok
+                                        serverStatus =
+                                            if (ok) {
+                                                "Connected (/healthz OK) ✓"
+                                            } else if (trimmed.startsWith("http://")) {
+                                                "Unreachable (HTTPS required on Android)"
+                                            } else {
+                                                "Server unreachable"
+                                            }
+                                    }
                                 }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Test")
                         }
                     }
-                },
-                modifier = Modifier.heightIn(min = 48.dp),
+                    AnimatedVisibility(
+                        visible = serverStatus != null,
+                        enter = fadeIn(LirihMotion.effectsDefault()),
+                        exit = fadeOut(LirihMotion.effectsDefault()),
+                    ) {
+                        serverStatus?.let { msg ->
+                            Text(
+                                text = msg,
+                                color =
+                                    if (serverStatusOk) {
+                                        LocalLirihColors.current.success
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickChip("Pair Device", onOpenPairing, Modifier.weight(1f))
+                QuickChip("Devices", onOpenDevices, Modifier.weight(1f))
+            }
+            OutlinedButton(
+                onClick = onOpenRecoveryKey,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Test Connection")
+                Text("View / Back Up 24-Word Recovery Key")
+            }
+            OutlinedButton(
+                onClick = onOpenImportWa,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Text("Import WhatsApp Notes")
+            }
+            Button(onClick = onLockNow, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                Text("Lock Vault Now")
             }
         }
-        serverStatus?.let { msg ->
-            Text(
-                text = msg,
-                color = if (serverStatusOk) LocalLirihColors.current.success else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-        OutlinedButton(
-            onClick = onOpenRecoveryKey,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text("View / Back Up 24-Word Recovery Key")
-        }
-        OutlinedButton(
-            onClick = onOpenImportWa,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            Text("Import WhatsApp Notes")
-        }
-        Button(onClick = onLockNow, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Lock Vault Now")
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Back")
-        }
+
+        FloatingPillNavBar(
+            isHomeSelected = false,
+            onHomeClick = onHome,
+            onOrbClick = onOrbClick,
+            onSettingsClick = {},
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

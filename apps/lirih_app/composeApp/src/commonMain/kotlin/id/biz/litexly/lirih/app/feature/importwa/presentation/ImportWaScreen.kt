@@ -3,16 +3,14 @@ package id.biz.litexly.lirih.app.feature.importwa.presentation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import id.biz.litexly.lirih.app.core.theme.LocalLirihColors
+import id.biz.litexly.lirih.app.core.ui.HairlineCard
+import id.biz.litexly.lirih.app.core.ui.SubScreenHeader
 import id.biz.litexly.lirih.core.importwa.DateOrder
 
 /** Result of parsing a pasted or selected local WhatsApp text export. */
@@ -69,144 +70,145 @@ internal fun ImportWaScreen(
 ) {
     var rawText by remember { mutableStateOf("") }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text(text = "Import WhatsApp Notes", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            text = "Parsing runs 100% locally on this device. Your export is never uploaded before encryption.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(title = "Import WhatsApp", onBack = onBack)
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "Parsing runs 100% locally on this device. Your export is never uploaded before encryption.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-        errorMessage?.let { msg ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Text(
-                    text = msg,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
-        }
-
-        when (state.stage) {
-            ImportWaStage.SELECT_FILE -> {
-                OutlinedTextField(
-                    value = rawText,
-                    onValueChange = { rawText = it },
-                    label = { Text("Paste WhatsApp exported _chat.txt") },
-                    minLines = 6,
-                    maxLines = 12,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(
-                    onClick = { onParse(rawText, null) },
-                    enabled = rawText.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) {
-                    Text("Parse & Preview")
+            errorMessage?.let { msg ->
+                HairlineCard(backgroundColor = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(14.dp),
+                    )
                 }
             }
 
-            ImportWaStage.DISAMBIGUATE_DATE -> {
-                Text(
-                    text = "Confirm the date format used in these sample lines:",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+            when (state.stage) {
+                ImportWaStage.SELECT_FILE -> {
+                    OutlinedTextField(
+                        value = rawText,
+                        onValueChange = { rawText = it },
+                        label = { Text("Paste WhatsApp exported _chat.txt") },
+                        minLines = 6,
+                        maxLines = 12,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = { onParse(rawText, null) },
+                        enabled = rawText.isNotBlank(),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) {
-                        state.previewDateLines.forEach { line ->
-                            Text(text = line, style = MaterialTheme.typography.bodySmall)
+                        Text("Parse & Preview")
+                    }
+                }
+
+                ImportWaStage.DISAMBIGUATE_DATE -> {
+                    Text(
+                        text = "Confirm the date format used in these sample lines:",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    HairlineCard(backgroundColor = LocalLirihColors.current.cardMuted, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            state.previewDateLines.forEach { line ->
+                                Text(text = line, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = { onParse(rawText, DateOrder.DMY) },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text("DD/MM (DMY)")
+                        }
+                        OutlinedButton(
+                            onClick = { onParse(rawText, DateOrder.MDY) },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text("MM/DD (MDY)")
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+
+                ImportWaStage.PREVIEW -> {
+                    HairlineCard(backgroundColor = LocalLirihColors.current.cardMuted, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(text = "Messages ready to import: ${state.totalMessages}", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Omitted media placeholders: ${state.omittedMediaCount}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = "Skipped system messages: ${state.skippedSystemMessages}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
                     Button(
-                        onClick = { onParse(rawText, DateOrder.DMY) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        onClick = onConfirmImport,
+                        enabled = state.totalMessages > 0,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     ) {
-                        Text("DD/MM (DMY)")
-                    }
-                    OutlinedButton(
-                        onClick = { onParse(rawText, DateOrder.MDY) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Text("MM/DD (MDY)")
+                        Text("Import Notes")
                     }
                 }
-            }
 
-            ImportWaStage.PREVIEW -> {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(text = "Messages ready to import: ${state.totalMessages}", style = MaterialTheme.typography.titleMedium)
-                        Text(text = "Omitted media placeholders: ${state.omittedMediaCount}", style = MaterialTheme.typography.bodyMedium)
-                        Text(text = "Skipped system messages: ${state.skippedSystemMessages}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                Button(
-                    onClick = onConfirmImport,
-                    enabled = state.totalMessages > 0,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) {
-                    Text("Import Notes")
-                }
-            }
-
-            ImportWaStage.IMPORTING -> {
-                Text(
-                    text = "Encrypting & importing ${state.importedMessages} / ${state.totalMessages}…",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                LinearProgressIndicator(
-                    progress = { state.progressFraction },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            ImportWaStage.DONE -> {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
+                ImportWaStage.IMPORTING -> {
                     Text(
-                        text = ImportWaUiState.DELETE_ZIP_REMINDER,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp),
+                        text = "Encrypting & importing ${state.importedMessages} / ${state.totalMessages}…",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    LinearProgressIndicator(
+                        progress = { state.progressFraction },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Button(
-                    onClick = onBack,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                ) {
-                    Text("Back to Notes")
-                }
-            }
-        }
 
-        if (state.stage != ImportWaStage.DONE) {
-            Spacer(modifier = Modifier.weight(1f))
-            OutlinedButton(
-                onClick = onBack,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text("Back to Notes")
+                ImportWaStage.DONE -> {
+                    HairlineCard(backgroundColor = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = ImportWaUiState.DELETE_ZIP_REMINDER,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                    Button(
+                        onClick = onBack,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) {
+                        Text("Back to Notes")
+                    }
+                }
             }
         }
     }
