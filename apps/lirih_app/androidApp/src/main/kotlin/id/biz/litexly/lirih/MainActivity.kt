@@ -30,27 +30,34 @@ class MainActivity : FragmentActivity() {
             pendingPickSuccess = null
             pendingPickError = null
             if (uri == null) return@registerForActivityResult
-            try {
-                val fileName = resolveDisplayName(uri) ?: "whatsapp_export"
-                val isZip =
-                    fileName.lowercase().endsWith(".zip") ||
-                        contentResolver.getType(uri)?.contains("zip") == true
-                val extracted =
-                    contentResolver.openInputStream(uri)?.use { stream ->
-                        if (isZip) {
-                            ZipChatExtractor.extractFromZipStream(stream)
+            // Offload ZIP/TXT I/O off the main thread to prevent ANR on large exports
+            Thread {
+                try {
+                    val fileName = resolveDisplayName(uri) ?: "whatsapp_export"
+                    val isZip =
+                        fileName.lowercase().endsWith(".zip") ||
+                            contentResolver.getType(uri)?.contains("zip") == true
+                    val extracted =
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            if (isZip) {
+                                ZipChatExtractor.extractFromZipStream(stream)
+                            } else {
+                                ZipChatExtractor.readBoundedUtf8(stream)
+                            }
+                        }
+                    runOnUiThread {
+                        if (extracted.isNullOrBlank()) {
+                            onError?.invoke("No readable WhatsApp .txt chat found inside this file.")
                         } else {
-                            ZipChatExtractor.readBoundedUtf8(stream)
+                            onLoaded?.invoke(fileName, extracted)
                         }
                     }
-                if (extracted.isNullOrBlank()) {
-                    onError?.invoke("No readable WhatsApp .txt chat found inside this file.")
-                } else {
-                    onLoaded?.invoke(fileName, extracted)
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        onError?.invoke("Could not read export (${e::class.simpleName ?: "IOError"}).")
+                    }
                 }
-            } catch (e: Exception) {
-                onError?.invoke("Could not read export (${e::class.simpleName ?: "IOError"}).")
-            }
+            }.start()
         }
 
     private fun resolveDisplayName(uri: Uri): String? =

@@ -1,8 +1,12 @@
 package id.biz.litexly.lirih.app
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +72,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.biz.litexly.lirih.app.ai.HeuristicLocalAiEngine
+import id.biz.litexly.lirih.app.ai.LocalAiEngine
 import id.biz.litexly.lirih.app.core.security.AppLockReducer
 import id.biz.litexly.lirih.app.core.security.AppLockState
 import id.biz.litexly.lirih.app.core.security.AutoLockTimeout
@@ -131,8 +137,10 @@ import id.biz.litexly.lirih.app.platform.TestFallbackVaultCrypto
 import id.biz.litexly.lirih.app.platform.UnavailableBiometricAuthenticator
 import id.biz.litexly.lirih.app.platform.VaultPlatformCrypto
 import id.biz.litexly.lirih.core.importwa.DateOrder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AppDestination {
     ONBOARDING,
@@ -163,6 +171,7 @@ fun LirihApp(
     qrEncoder: QrMatrixEncoder = FallbackQrMatrixEncoder,
     whatsAppParser: WhatsAppImportParser = UnavailableWhatsAppImportParser,
     whatsAppFilePicker: WhatsAppFilePicker = UnavailableWhatsAppFilePicker,
+    localAiEngine: LocalAiEngine = HeuristicLocalAiEngine,
     platformCrypto: VaultPlatformCrypto = TestFallbackVaultCrypto,
     nowMsProvider: () -> Long = { 1L },
     bootCountProvider: () -> Int = { 1 },
@@ -392,413 +401,494 @@ fun LirihApp(
             }
         }
 
-        LirihAmbientSurface(modifier = Modifier.safeDrawingPadding()) {
-            when (destination) {
-                AppDestination.ONBOARDING -> {
-                    OnboardingScreen(
-                        errorMessage = onboardingError,
-                        onFinish = { pin ->
-                            val (salt, hash) = platformCrypto.hashPin(pin)
-                            val entropy = platformCrypto.generateRecoveryEntropyHex()
-                            val nextLock = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
-                            val saveError =
-                                persistSnapshot(
-                                    nextLock = nextLock,
-                                    nextPinSaltHex = salt,
-                                    nextPinHashHex = hash,
-                                    nextRecoveryEntropyHex = entropy,
-                                )
-                            if (saveError != null) {
-                                onboardingError = saveError
-                            } else {
-                                onboardingError = null
-                                pinSaltHex = salt
-                                pinHashHex = hash
-                                recoveryEntropyHex = entropy
-                                lockState = nextLock
-                                destination = AppDestination.NOTES
-                            }
-                        },
-                    )
+        fun persistSnapshotAsync(
+            nextNotes: NotesUiState = notesState,
+            nextServerUrl: String = serverUrl,
+            nextSettings: SettingsUiState = settingsState,
+            nextLock: AppLockState = lockState,
+            nextDevices: DevicesUiState = devicesState,
+            nextPinSaltHex: String = pinSaltHex,
+            nextPinHashHex: String = pinHashHex,
+            nextRecoveryEntropyHex: String = recoveryEntropyHex,
+        ) {
+            coroutineScope.launch {
+                val err =
+                    withContext(Dispatchers.Default) {
+                        persistSnapshot(
+                            nextNotes = nextNotes,
+                            nextServerUrl = nextServerUrl,
+                            nextSettings = nextSettings,
+                            nextLock = nextLock,
+                            nextDevices = nextDevices,
+                            nextPinSaltHex = nextPinSaltHex,
+                            nextPinHashHex = nextPinHashHex,
+                            nextRecoveryEntropyHex = nextRecoveryEntropyHex,
+                        )
+                    }
+                if (err != null) {
+                    syncStatusMessage = err
                 }
+            }
+        }
 
-                AppDestination.LOCKED -> {
-                    UnlockScreen(
-                        biometric = biometric,
-                        errorMessage = unlockError,
-                        onUnlocked = { enteredPin ->
-                            val verified =
-                                if (pinHashHex.isBlank()) {
-                                    // Migrate legacy v0.1 dev snapshots without stored PIN hash
-                                    val (salt, hash) = platformCrypto.hashPin(enteredPin)
-                                    pinSaltHex = salt
-                                    pinHashHex = hash
-                                    true
-                                } else {
-                                    platformCrypto.verifyPin(enteredPin, pinSaltHex, pinHashHex)
+        LirihAmbientSurface(modifier = Modifier.safeDrawingPadding()) {
+            AnimatedContent(
+                targetState = destination,
+                transitionSpec = {
+                    (fadeIn(LirihMotion.effectsDefault()) + slideInHorizontally(LirihMotion.spatialDefault()) { it / 14 })
+                        .togetherWith(
+                            fadeOut(LirihMotion.effectsDefault()) + slideOutHorizontally(LirihMotion.spatialDefault()) { -it / 14 },
+                        )
+                },
+                label = "lirih-screen-transition",
+            ) { currentDestination ->
+                when (currentDestination) {
+                    AppDestination.ONBOARDING -> {
+                        OnboardingScreen(
+                            errorMessage = onboardingError,
+                            onFinish = { pin ->
+                                coroutineScope.launch {
+                                    val (salt, hash, entropy) =
+                                        withContext(Dispatchers.Default) {
+                                            val (s, h) = platformCrypto.hashPin(pin)
+                                            val e = platformCrypto.generateRecoveryEntropyHex()
+                                            Triple(s, h, e)
+                                        }
+                                    val nextLock = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
+                                    val saveError =
+                                        withContext(Dispatchers.Default) {
+                                            persistSnapshot(
+                                                nextLock = nextLock,
+                                                nextPinSaltHex = salt,
+                                                nextPinHashHex = hash,
+                                                nextRecoveryEntropyHex = entropy,
+                                            )
+                                        }
+                                    if (saveError != null) {
+                                        onboardingError = saveError
+                                    } else {
+                                        onboardingError = null
+                                        pinSaltHex = salt
+                                        pinHashHex = hash
+                                        recoveryEntropyHex = entropy
+                                        lockState = nextLock
+                                        destination = AppDestination.NOTES
+                                    }
                                 }
-                            if (!verified) {
-                                unlockError = "Incorrect PIN or passphrase."
-                            } else {
-                                val nextLock = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
-                                lockState = nextLock
-                                persistSnapshot(nextLock = nextLock)
-                                unlockError = null
-                                destination = AppDestination.NOTES
-                            }
-                        },
-                        onBiometricUnlock = {
-                            biometric.authenticate(
-                                title = "Unlock Lirih",
-                                subtitle = "Verify your identity to access your encrypted vault",
-                                onSuccess = {
-                                    val next =
-                                        AppLockReducer.onBiometricSuccess(
-                                            lockState,
-                                            nowMs = nowMsProvider(),
-                                            currentBootCount = bootCountProvider(),
+                            },
+                        )
+                    }
+
+                    AppDestination.LOCKED -> {
+                        UnlockScreen(
+                            biometric = biometric,
+                            errorMessage = unlockError,
+                            onUnlocked = { enteredPin ->
+                                coroutineScope.launch {
+                                    val (verified, migratedSalt, migratedHash) =
+                                        withContext(Dispatchers.Default) {
+                                            if (pinHashHex.isBlank()) {
+                                                val (s, h) = platformCrypto.hashPin(enteredPin)
+                                                Triple(true, s, h)
+                                            } else {
+                                                Triple(
+                                                    platformCrypto.verifyPin(enteredPin, pinSaltHex, pinHashHex),
+                                                    pinSaltHex,
+                                                    pinHashHex,
+                                                )
+                                            }
+                                        }
+                                    if (!verified) {
+                                        unlockError = "Incorrect PIN or passphrase."
+                                    } else {
+                                        pinSaltHex = migratedSalt
+                                        pinHashHex = migratedHash
+                                        val nextLock = AppLockReducer.onPinUnlockSuccess(lockState, nowMsProvider(), bootCountProvider())
+                                        lockState = nextLock
+                                        persistSnapshotAsync(
+                                            nextLock = nextLock,
+                                            nextPinSaltHex = migratedSalt,
+                                            nextPinHashHex = migratedHash,
                                         )
-                                    lockState = next
-                                    if (!next.isLocked) {
                                         unlockError = null
                                         destination = AppDestination.NOTES
-                                    } else {
-                                        unlockError = "PIN required after reboot, 72h, or failed attempts."
                                     }
-                                },
-                                onFailure = { reason ->
-                                    lockState = AppLockReducer.onBiometricFailure(lockState)
-                                    unlockError = reason
-                                },
-                            )
-                        },
-                    )
-                }
-
-                AppDestination.NOTES -> {
-                    HomeNotesScreen(
-                        state = notesState,
-                        activeFolder = activeFolder,
-                        activeSmartFolder = activeSmartFolder,
-                        serverUrl = serverUrl,
-                        syncStatusMessage = syncStatusMessage,
-                        onSelectFolder = { activeFolder = it },
-                        onSelectSmartFolder = { activeSmartFolder = it },
-                        onOpenNote = { note ->
-                            activeNoteId = note.id
-                            destination = AppDestination.NOTE_EDITOR
-                        },
-                        onNewNote = {
-                            activeNoteId = null
-                            destination = AppDestination.NOTE_EDITOR
-                        },
-                        onSyncNow = { triggerSync() },
-                        onOpenQuickHub = { destination = AppDestination.QUICK_HUB },
-                        onOpenDevices = { destination = AppDestination.DEVICES },
-                        onOpenRecovery = { openRecoveryScreen() },
-                        onOpenSettings = {
-                            syncStatusMessage = null
-                            destination = AppDestination.SETTINGS
-                        },
-                        onIntent = { dispatchNoteIntent(it) },
-                    )
-                }
-
-                AppDestination.NOTE_EDITOR -> {
-                    val existing = notesState.notes.firstOrNull { it.id == activeNoteId }
-                    NoteEditorScreen(
-                        note = existing,
-                        onCopy = { body -> clipboard.copySensitive(body, settingsState.clipboardAutoClearEnabled) },
-                        onSave = { newBody ->
-                            val trimmed = newBody.trim()
-                            if (trimmed.isNotEmpty()) {
-                                if (existing != null) {
-                                    dispatchNoteIntent(NotesIntent.EditNote(existing.id, trimmed))
-                                } else {
-                                    dispatchNoteIntent(NotesIntent.ComposerChanged(trimmed))
-                                    dispatchNoteIntent(NotesIntent.SendNote(nowMs = nowMsProvider()))
                                 }
-                            }
-                            activeNoteId = null
-                            destination = AppDestination.NOTES
-                        },
-                        onDelete = {
-                            if (existing != null) {
-                                dispatchNoteIntent(NotesIntent.DeleteNote(existing.id))
-                            }
-                            activeNoteId = null
-                            destination = AppDestination.NOTES
-                        },
-                        onBack = {
-                            activeNoteId = null
-                            destination = AppDestination.NOTES
-                        },
-                    )
-                }
+                            },
+                            onBiometricUnlock = {
+                                biometric.authenticate(
+                                    title = "Unlock Lirih",
+                                    subtitle = "Verify your identity to access your encrypted vault",
+                                    onSuccess = {
+                                        val next =
+                                            AppLockReducer.onBiometricSuccess(
+                                                lockState,
+                                                nowMs = nowMsProvider(),
+                                                currentBootCount = bootCountProvider(),
+                                            )
+                                        lockState = next
+                                        if (!next.isLocked) {
+                                            unlockError = null
+                                            destination = AppDestination.NOTES
+                                        } else {
+                                            unlockError = "PIN required after reboot, 72h, or failed attempts."
+                                        }
+                                    },
+                                    onFailure = { reason ->
+                                        lockState = AppLockReducer.onBiometricFailure(lockState)
+                                        unlockError = reason
+                                    },
+                                )
+                            },
+                        )
+                    }
 
-                AppDestination.QUICK_HUB -> {
-                    QuickHubScreen(
-                        notes = notesState.notes,
-                        onOpenNote = { note ->
-                            activeNoteId = note.id
-                            destination = AppDestination.NOTE_EDITOR
-                        },
-                        onQuickCreate = { text ->
-                            dispatchNoteIntent(NotesIntent.ComposerChanged(text))
-                            dispatchNoteIntent(NotesIntent.SendNote(nowMs = nowMsProvider()))
-                            destination = AppDestination.NOTES
-                        },
-                        onOpenNewNote = {
-                            activeNoteId = null
-                            destination = AppDestination.NOTE_EDITOR
-                        },
-                        onOpenPair = { destination = AppDestination.PAIRING },
-                        onOpenImportWa = {
-                            importState = ImportWaUiState()
-                            importError = null
-                            pendingImportBodies = emptyList()
-                            destination = AppDestination.IMPORT_WA
-                        },
-                        onOpenRecovery = { openRecoveryScreen() },
-                        onLockNow = {
-                            lockState = lockState.copy(isLocked = true)
-                            unlockError = null
-                            destination = AppDestination.LOCKED
-                        },
-                        onBack = { destination = AppDestination.NOTES },
-                    )
-                }
+                    AppDestination.NOTES -> {
+                        HomeNotesScreen(
+                            state = notesState,
+                            activeFolder = activeFolder,
+                            activeSmartFolder = activeSmartFolder,
+                            serverUrl = serverUrl,
+                            syncStatusMessage = syncStatusMessage,
+                            onSelectFolder = { activeFolder = it },
+                            onSelectSmartFolder = { activeSmartFolder = it },
+                            localAiEngine = localAiEngine,
+                            onOpenNote = { note ->
+                                activeNoteId = note.id
+                                destination = AppDestination.NOTE_EDITOR
+                            },
+                            onNewNote = {
+                                activeNoteId = null
+                                destination = AppDestination.NOTE_EDITOR
+                            },
+                            onSyncNow = { triggerSync() },
+                            onOpenQuickHub = { destination = AppDestination.QUICK_HUB },
+                            onOpenDevices = { destination = AppDestination.DEVICES },
+                            onOpenRecovery = { openRecoveryScreen() },
+                            onOpenSettings = {
+                                syncStatusMessage = null
+                                destination = AppDestination.SETTINGS
+                            },
+                            onIntent = { dispatchNoteIntent(it) },
+                        )
+                    }
 
-                AppDestination.PAIRING -> {
-                    PairingScreen(
-                        state = pairingState,
-                        qrEncoder = qrEncoder,
-                        onStartSession = {
-                            val payload = platformCrypto.generatePairingSessionPayload(serverUrl)
-                            pendingPeerName = "Paired device #${devicesState.devices.size}"
-                            pairingState = PairingReducer.reduce(pairingState, PairingIntent.StartSession(payload))
-                        },
-                        onCopyPayload = { payload ->
-                            clipboard.copySensitive(payload, autoClearEnabled = true)
-                        },
-                        onJoinPayload = { pastedPayload, peerLabel ->
-                            val trimmed = pastedPayload.trim()
-                            if (trimmed.isNotEmpty()) {
-                                pendingPeerName = peerLabel.trim().ifEmpty { "Paired device #${devicesState.devices.size}" }
-                                val sas = platformCrypto.derivePairingSas(trimmed)
-                                var next = PairingReducer.reduce(pairingState, PairingIntent.StartSession(trimmed))
-                                next = PairingReducer.reduce(next, PairingIntent.PeerJoined(sas))
+                    AppDestination.NOTE_EDITOR -> {
+                        val existing = notesState.notes.firstOrNull { it.id == activeNoteId }
+                        NoteEditorScreen(
+                            note = existing,
+                            onCopy = { body -> clipboard.copySensitive(body, settingsState.clipboardAutoClearEnabled) },
+                            onSave = { newBody ->
+                                val trimmed = newBody.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    if (existing != null) {
+                                        dispatchNoteIntent(NotesIntent.EditNote(existing.id, trimmed))
+                                    } else {
+                                        dispatchNoteIntent(NotesIntent.ComposerChanged(trimmed))
+                                        dispatchNoteIntent(NotesIntent.SendNote(nowMs = nowMsProvider()))
+                                    }
+                                }
+                                activeNoteId = null
+                                destination = AppDestination.NOTES
+                            },
+                            onDelete = {
+                                if (existing != null) {
+                                    dispatchNoteIntent(NotesIntent.DeleteNote(existing.id))
+                                }
+                                activeNoteId = null
+                                destination = AppDestination.NOTES
+                            },
+                            onBack = {
+                                activeNoteId = null
+                                destination = AppDestination.NOTES
+                            },
+                        )
+                    }
+
+                    AppDestination.QUICK_HUB -> {
+                        QuickHubScreen(
+                            notes = notesState.notes,
+                            onOpenNote = { note ->
+                                activeNoteId = note.id
+                                destination = AppDestination.NOTE_EDITOR
+                            },
+                            onQuickCreate = { text ->
+                                dispatchNoteIntent(NotesIntent.ComposerChanged(text))
+                                dispatchNoteIntent(NotesIntent.SendNote(nowMs = nowMsProvider()))
+                                destination = AppDestination.NOTES
+                            },
+                            onOpenNewNote = {
+                                activeNoteId = null
+                                destination = AppDestination.NOTE_EDITOR
+                            },
+                            onOpenPair = { destination = AppDestination.PAIRING },
+                            onOpenImportWa = {
+                                importState = ImportWaUiState()
+                                importError = null
+                                pendingImportBodies = emptyList()
+                                destination = AppDestination.IMPORT_WA
+                            },
+                            onOpenRecovery = { openRecoveryScreen() },
+                            onLockNow = {
+                                lockState = lockState.copy(isLocked = true)
+                                unlockError = null
+                                destination = AppDestination.LOCKED
+                            },
+                            onBack = { destination = AppDestination.NOTES },
+                        )
+                    }
+
+                    AppDestination.PAIRING -> {
+                        PairingScreen(
+                            state = pairingState,
+                            qrEncoder = qrEncoder,
+                            onStartSession = {
+                                val payload = platformCrypto.generatePairingSessionPayload(serverUrl)
+                                pendingPeerName = "Paired device #${devicesState.devices.size}"
+                                pairingState = PairingReducer.reduce(pairingState, PairingIntent.StartSession(payload))
+                            },
+                            onCopyPayload = { payload ->
+                                clipboard.copySensitive(payload, autoClearEnabled = true)
+                            },
+                            onJoinPayload = { pastedPayload, peerLabel ->
+                                val trimmed = pastedPayload.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    pendingPeerName = peerLabel.trim().ifEmpty { "Paired device #${devicesState.devices.size}" }
+                                    val sas = platformCrypto.derivePairingSas(trimmed)
+                                    var next = PairingReducer.reduce(pairingState, PairingIntent.StartSession(trimmed))
+                                    next = PairingReducer.reduce(next, PairingIntent.PeerJoined(sas))
+                                    pairingState = next
+                                }
+                            },
+                            onPeerScanned = {
+                                val sas = platformCrypto.derivePairingSas(pairingState.qrPayloadText)
+                                pairingState = PairingReducer.reduce(pairingState, PairingIntent.PeerJoined(sas))
+                            },
+                            onIntent = { intent ->
+                                val prevStage = pairingState.stage
+                                val next = PairingReducer.reduce(pairingState, intent)
                                 pairingState = next
-                            }
-                        },
-                        onPeerScanned = {
-                            val sas = platformCrypto.derivePairingSas(pairingState.qrPayloadText)
-                            pairingState = PairingReducer.reduce(pairingState, PairingIntent.PeerJoined(sas))
-                        },
-                        onIntent = { intent ->
-                            val prevStage = pairingState.stage
-                            val next = PairingReducer.reduce(pairingState, intent)
-                            pairingState = next
-                            if (prevStage != PairingStage.COMPLETED && next.stage == PairingStage.COMPLETED) {
-                                val newDevice =
-                                    DeviceListItem(
-                                        deviceId = "dev-${nowMsProvider()}",
-                                        decryptedName = pendingPeerName,
-                                        isCurrentDevice = false,
-                                        inProbation = true,
-                                        isRevoked = false,
+                                if (prevStage != PairingStage.COMPLETED && next.stage == PairingStage.COMPLETED) {
+                                    val newDevice =
+                                        DeviceListItem(
+                                            deviceId = "dev-${nowMsProvider()}",
+                                            decryptedName = pendingPeerName,
+                                            isCurrentDevice = false,
+                                            inProbation = true,
+                                            isRevoked = false,
+                                        )
+                                    val nextDevices = devicesState.copy(devices = devicesState.devices + newDevice)
+                                    devicesState = nextDevices
+                                    persistSnapshot(nextDevices = nextDevices)
+                                }
+                            },
+                            onBack = {
+                                pairingState = PairingUiState()
+                                destination = AppDestination.NOTES
+                            },
+                        )
+                    }
+
+                    AppDestination.DEVICES -> {
+                        DevicesScreen(
+                            state = devicesState,
+                            onPairNew = { destination = AppDestination.PAIRING },
+                            onRevoke = { id ->
+                                val nextDevices =
+                                    devicesState.copy(
+                                        devices =
+                                            devicesState.devices.map {
+                                                if (it.deviceId == id) it.copy(isRevoked = true) else it
+                                            },
                                     )
-                                val nextDevices = devicesState.copy(devices = devicesState.devices + newDevice)
                                 devicesState = nextDevices
                                 persistSnapshot(nextDevices = nextDevices)
-                            }
-                        },
-                        onBack = {
-                            pairingState = PairingUiState()
-                            destination = AppDestination.NOTES
-                        },
-                    )
-                }
+                            },
+                            onBack = { destination = AppDestination.NOTES },
+                        )
+                    }
 
-                AppDestination.DEVICES -> {
-                    DevicesScreen(
-                        state = devicesState,
-                        onPairNew = { destination = AppDestination.PAIRING },
-                        onRevoke = { id ->
-                            val nextDevices =
-                                devicesState.copy(
-                                    devices =
-                                        devicesState.devices.map {
-                                            if (it.deviceId == id) it.copy(isRevoked = true) else it
-                                        },
+                    AppDestination.RECOVERY -> {
+                        RecoveryScreen(
+                            state = recoveryState,
+                            onIntent = { intent ->
+                                val next = RecoveryReducer.reduce(recoveryState, intent)
+                                recoveryState = next
+                                if (next.verified) {
+                                    val nextNotes = notesState.copy(recoveryKeyBackedUp = true)
+                                    notesState = nextNotes
+                                    persistSnapshot(nextNotes = nextNotes)
+                                }
+                            },
+                            onDone = { destination = AppDestination.NOTES },
+                            onBack = { destination = AppDestination.NOTES },
+                        )
+                    }
+
+                    AppDestination.SETTINGS -> {
+                        SettingsScreen(
+                            state = settingsState,
+                            serverUrl = serverUrl,
+                            onSaveServerUrl = { url ->
+                                val trimmed = url.trim()
+                                serverUrl = trimmed
+                                persistSnapshot(nextServerUrl = trimmed)
+                            },
+                            onTestServerConnection = { url -> platformCrypto.checkServerHealth(url) },
+                            onOpenPairing = { destination = AppDestination.PAIRING },
+                            onOpenDevices = { destination = AppDestination.DEVICES },
+                            onOpenRecoveryKey = { openRecoveryScreen() },
+                            onOpenImportWa = {
+                                importState = ImportWaUiState()
+                                importError = null
+                                pendingImportBodies = emptyList()
+                                destination = AppDestination.IMPORT_WA
+                            },
+                            onToggleScreenshotProtection = { enabled ->
+                                val next = settingsState.copy(screenshotProtectionEnabled = enabled)
+                                settingsState = next
+                                screenProtection.setScreenshotProtectionEnabled(enabled)
+                                persistSnapshot(nextSettings = next)
+                            },
+                            onSelectAutoLock = { timeout ->
+                                val nextSettings = settingsState.copy(autoLockTimeout = timeout)
+                                val nextLock = lockState.copy(autoLockTimeout = timeout)
+                                settingsState = nextSettings
+                                lockState = nextLock
+                                persistSnapshot(nextSettings = nextSettings, nextLock = nextLock)
+                            },
+                            onToggleNotifPreview = { enabled ->
+                                val next = settingsState.copy(notificationPreviewEnabled = enabled)
+                                settingsState = next
+                                persistSnapshot(nextSettings = next)
+                            },
+                            onToggleClipboardClear = { enabled ->
+                                val next = settingsState.copy(clipboardAutoClearEnabled = enabled)
+                                settingsState = next
+                                persistSnapshot(nextSettings = next)
+                            },
+                            onToggleDarkMode = { enabled ->
+                                val next = settingsState.copy(darkModeEnabled = enabled)
+                                settingsState = next
+                                persistSnapshot(nextSettings = next)
+                            },
+                            onLockNow = {
+                                lockState = lockState.copy(isLocked = true)
+                                unlockError = null
+                                destination = AppDestination.LOCKED
+                            },
+                            onHome = { destination = AppDestination.NOTES },
+                            onOrbClick = { destination = AppDestination.QUICK_HUB },
+                        )
+                    }
+
+                    AppDestination.IMPORT_WA -> {
+                        ImportWaScreen(
+                            state = importState,
+                            errorMessage = importError,
+                            folderBreakdown = importFolderBreakdown,
+                            selectedFileName = importFileName,
+                            onPickFile = { onLoaded, onError ->
+                                whatsAppFilePicker.pick(
+                                    onLoaded = { name, raw ->
+                                        importFileName = name
+                                        onLoaded(name, raw)
+                                    },
+                                    onError = onError,
                                 )
-                            devicesState = nextDevices
-                            persistSnapshot(nextDevices = nextDevices)
-                        },
-                        onBack = { destination = AppDestination.NOTES },
-                    )
-                }
+                            },
+                            onParse = { rawText, forcedOrder ->
+                                importError = null
+                                if (forcedOrder != null) {
+                                    importState = ImportWaReducer.reduce(importState, ImportWaIntent.ChooseDateOrder(forcedOrder))
+                                }
+                                val preferDayFirst = forcedOrder?.let { it == DateOrder.DMY }
+                                coroutineScope.launch {
+                                    val (outcome, breakdown) =
+                                        withContext(Dispatchers.Default) {
+                                            val res = whatsAppParser.parse(rawText, preferDayFirst)
+                                            val bd =
+                                                if (res is ImportWaParseOutcome.Ready) {
+                                                    LocalNoteClassifier.breakdown(res.bodies)
+                                                } else {
+                                                    emptyMap()
+                                                }
+                                            res to bd
+                                        }
+                                    when (outcome) {
+                                        is ImportWaParseOutcome.AmbiguousDate -> {
+                                            pendingImportBodies = emptyList()
+                                            importFolderBreakdown = emptyMap()
+                                            importState =
+                                                ImportWaReducer.reduce(
+                                                    importState,
+                                                    ImportWaIntent.DateAmbiguous(outcome.previewLines),
+                                                )
+                                        }
 
-                AppDestination.RECOVERY -> {
-                    RecoveryScreen(
-                        state = recoveryState,
-                        onIntent = { intent ->
-                            val next = RecoveryReducer.reduce(recoveryState, intent)
-                            recoveryState = next
-                            if (next.verified) {
-                                val nextNotes = notesState.copy(recoveryKeyBackedUp = true)
-                                notesState = nextNotes
-                                persistSnapshot(nextNotes = nextNotes)
-                            }
-                        },
-                        onDone = { destination = AppDestination.NOTES },
-                        onBack = { destination = AppDestination.NOTES },
-                    )
-                }
+                                        is ImportWaParseOutcome.Ready -> {
+                                            pendingImportBodies = outcome.bodies
+                                            importFolderBreakdown = breakdown
+                                            importState =
+                                                ImportWaReducer.reduce(
+                                                    importState,
+                                                    ImportWaIntent.PreviewReady(
+                                                        totalMessages = outcome.bodies.size,
+                                                        omittedMediaCount = outcome.omittedMediaCount,
+                                                        skippedSystemMessages = outcome.skippedSystemMessages,
+                                                    ),
+                                                )
+                                        }
 
-                AppDestination.SETTINGS -> {
-                    SettingsScreen(
-                        state = settingsState,
-                        serverUrl = serverUrl,
-                        onSaveServerUrl = { url ->
-                            val trimmed = url.trim()
-                            serverUrl = trimmed
-                            persistSnapshot(nextServerUrl = trimmed)
-                        },
-                        onTestServerConnection = { url -> platformCrypto.checkServerHealth(url) },
-                        onOpenPairing = { destination = AppDestination.PAIRING },
-                        onOpenDevices = { destination = AppDestination.DEVICES },
-                        onOpenRecoveryKey = { openRecoveryScreen() },
-                        onOpenImportWa = {
-                            importState = ImportWaUiState()
-                            importError = null
-                            pendingImportBodies = emptyList()
-                            destination = AppDestination.IMPORT_WA
-                        },
-                        onToggleScreenshotProtection = { enabled ->
-                            val next = settingsState.copy(screenshotProtectionEnabled = enabled)
-                            settingsState = next
-                            screenProtection.setScreenshotProtectionEnabled(enabled)
-                            persistSnapshot(nextSettings = next)
-                        },
-                        onSelectAutoLock = { timeout ->
-                            val nextSettings = settingsState.copy(autoLockTimeout = timeout)
-                            val nextLock = lockState.copy(autoLockTimeout = timeout)
-                            settingsState = nextSettings
-                            lockState = nextLock
-                            persistSnapshot(nextSettings = nextSettings, nextLock = nextLock)
-                        },
-                        onToggleNotifPreview = { enabled ->
-                            val next = settingsState.copy(notificationPreviewEnabled = enabled)
-                            settingsState = next
-                            persistSnapshot(nextSettings = next)
-                        },
-                        onToggleClipboardClear = { enabled ->
-                            val next = settingsState.copy(clipboardAutoClearEnabled = enabled)
-                            settingsState = next
-                            persistSnapshot(nextSettings = next)
-                        },
-                        onToggleDarkMode = { enabled ->
-                            val next = settingsState.copy(darkModeEnabled = enabled)
-                            settingsState = next
-                            persistSnapshot(nextSettings = next)
-                        },
-                        onLockNow = {
-                            lockState = lockState.copy(isLocked = true)
-                            unlockError = null
-                            destination = AppDestination.LOCKED
-                        },
-                        onHome = { destination = AppDestination.NOTES },
-                        onOrbClick = { destination = AppDestination.QUICK_HUB },
-                    )
-                }
-
-                AppDestination.IMPORT_WA -> {
-                    ImportWaScreen(
-                        state = importState,
-                        errorMessage = importError,
-                        folderBreakdown = importFolderBreakdown,
-                        selectedFileName = importFileName,
-                        onPickFile = { onLoaded, onError ->
-                            whatsAppFilePicker.pick(
-                                onLoaded = { name, raw ->
-                                    importFileName = name
-                                    onLoaded(name, raw)
-                                },
-                                onError = onError,
-                            )
-                        },
-                        onParse = { rawText, forcedOrder ->
-                            importError = null
-                            if (forcedOrder != null) {
-                                importState = ImportWaReducer.reduce(importState, ImportWaIntent.ChooseDateOrder(forcedOrder))
-                            }
-                            val preferDayFirst = forcedOrder?.let { it == DateOrder.DMY }
-                            when (val outcome = whatsAppParser.parse(rawText, preferDayFirst)) {
-                                is ImportWaParseOutcome.AmbiguousDate -> {
+                                        is ImportWaParseOutcome.Error -> {
+                                            pendingImportBodies = emptyList()
+                                            importFolderBreakdown = emptyMap()
+                                            importError = outcome.message
+                                        }
+                                    }
+                                }
+                            },
+                            onConfirmImport = {
+                                val bodies = pendingImportBodies
+                                val total = bodies.size
+                                importState = ImportWaReducer.reduce(importState, ImportWaIntent.BatchProgress(total))
+                                coroutineScope.launch {
+                                    val baseIndex = notesState.notes.size
+                                    val now = nowMsProvider()
+                                    val importedItems =
+                                        withContext(Dispatchers.Default) {
+                                            bodies.mapIndexed { idx, body ->
+                                                val seq = baseIndex + idx + 1
+                                                NoteBubbleItem(
+                                                    id = "wa-import-$seq-$now",
+                                                    body = body,
+                                                    createdAtMs = now + idx,
+                                                    syncStatus = NoteSyncStatus.PENDING_CLOCK,
+                                                    folder = LocalNoteClassifier.classify(body),
+                                                )
+                                            }
+                                        }
+                                    val nextNotes = notesState.copy(notes = notesState.notes + importedItems)
+                                    notesState = nextNotes
+                                    withContext(Dispatchers.Default) {
+                                        persistSnapshot(nextNotes = nextNotes)
+                                    }
                                     pendingImportBodies = emptyList()
                                     importFolderBreakdown = emptyMap()
-                                    importState =
-                                        ImportWaReducer.reduce(
-                                            importState,
-                                            ImportWaIntent.DateAmbiguous(outcome.previewLines),
-                                        )
+                                    importFileName = null
+                                    importState = ImportWaReducer.reduce(importState, ImportWaIntent.CompletedAndCacheCleared)
                                 }
-
-                                is ImportWaParseOutcome.Ready -> {
-                                    pendingImportBodies = outcome.bodies
-                                    importFolderBreakdown = LocalNoteClassifier.breakdown(outcome.bodies)
-                                    importState =
-                                        ImportWaReducer.reduce(
-                                            importState,
-                                            ImportWaIntent.PreviewReady(
-                                                totalMessages = outcome.bodies.size,
-                                                omittedMediaCount = outcome.omittedMediaCount,
-                                                skippedSystemMessages = outcome.skippedSystemMessages,
-                                            ),
-                                        )
-                                }
-
-                                is ImportWaParseOutcome.Error -> {
-                                    pendingImportBodies = emptyList()
-                                    importFolderBreakdown = emptyMap()
-                                    importError = outcome.message
-                                }
-                            }
-                        },
-                        onConfirmImport = {
-                            val total = pendingImportBodies.size
-                            importState = ImportWaReducer.reduce(importState, ImportWaIntent.BatchProgress(total))
-                            val baseIndex = notesState.notes.size
-                            val now = nowMsProvider()
-                            val importedItems =
-                                pendingImportBodies.mapIndexed { idx, body ->
-                                    val seq = baseIndex + idx + 1
-                                    NoteBubbleItem(
-                                        id = "wa-import-$seq-$now",
-                                        body = body,
-                                        createdAtMs = now + idx,
-                                        syncStatus = NoteSyncStatus.PENDING_CLOCK,
-                                        folder = LocalNoteClassifier.classify(body),
-                                    )
-                                }
-                            val nextNotes = notesState.copy(notes = notesState.notes + importedItems)
-                            notesState = nextNotes
-                            persistSnapshot(nextNotes = nextNotes)
-                            pendingImportBodies = emptyList()
-                            importFolderBreakdown = emptyMap()
-                            importFileName = null
-                            importState = ImportWaReducer.reduce(importState, ImportWaIntent.CompletedAndCacheCleared)
-                        },
-                        onBack = {
-                            importState = ImportWaUiState()
-                            importError = null
-                            importFileName = null
-                            importFolderBreakdown = emptyMap()
-                            pendingImportBodies = emptyList()
-                            destination = AppDestination.NOTES
-                        },
-                    )
+                            },
+                            onBack = {
+                                importState = ImportWaUiState()
+                                importError = null
+                                importFileName = null
+                                importFolderBreakdown = emptyMap()
+                                pendingImportBodies = emptyList()
+                                destination = AppDestination.NOTES
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -956,6 +1046,7 @@ private fun HomeNotesScreen(
     activeSmartFolder: String?,
     serverUrl: String,
     syncStatusMessage: String?,
+    localAiEngine: LocalAiEngine,
     onSelectFolder: (NoteFolderFilter) -> Unit,
     onSelectSmartFolder: (String?) -> Unit,
     onOpenNote: (NoteBubbleItem) -> Unit,
@@ -999,6 +1090,12 @@ private fun HomeNotesScreen(
     val orderedNotes = folderNotes.asReversed()
     val leftCol = orderedNotes.filterIndexed { i, _ -> i % 2 == 0 }
     val rightCol = orderedNotes.filterIndexed { i, _ -> i % 2 == 1 }
+
+    // Offload local AI insight caption computation to Dispatchers.Default
+    var aiInsightCaption by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(smartFolderCounts) {
+        aiInsightCaption = localAiEngine.describeVaultTrend(smartFolderCounts)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -1177,6 +1274,7 @@ private fun HomeNotesScreen(
                     folderCounts = smartFolderCounts,
                     selectedFolder = activeSmartFolder,
                     activityBars = activityBars,
+                    insightCaption = aiInsightCaption,
                     onSelectFolder = onSelectSmartFolder,
                 )
             }
@@ -2127,6 +2225,46 @@ private fun SettingsScreen(
                                 ) {
                                     Text(option.label)
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+            HairlineCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Local AI / NPU Module (Optional)", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text =
+                            "100% offline modular slot. Connect an on-device model (e.g. Gemma via LiteRT-LM / NPU) " +
+                                "without changing core encryption or sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HeuristicLocalAiEngine.availableBackends().forEach { opt ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(opt.displayName, style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = opt.statusLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color =
+                                        if (opt.active) {
+                                            LocalLirihColors.current.success
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                )
+                            }
+                            if (opt.supportsNpu) {
+                                Text(
+                                    text = "NPU",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
                     }

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -116,10 +117,10 @@ fun CircleIconButton(
 
 /**
  * Animated Lirih brand orb/seal recreated from `assets/brand/app-icon.svg` and
- * `assets/brand/logo-mark.svg`:
- * - M3 Expressive 12-lobe scalloped seal with subtle living rotation & breathing pulse
- * - Layered `#4520AC -> #5B3CC4 -> #CDBDFF` brand violet waves
- * - Crisp white Lirih speech-bubble + keyhole emblem centered inside
+ * `assets/brand/logo-mark.svg`, optimized for **60 fps zero-allocation rendering**:
+ * - Scalloped seal path is cached once inside `Box`/`Canvas` (zero per-frame Path churn)
+ * - Rotation & breathing pulse run purely on GPU `graphicsLayer`
+ * - Floating orbital halo ring & sparkle dots give expressive kinetic feel
  */
 @Composable
 fun LirihOrb(
@@ -128,115 +129,125 @@ fun LirihOrb(
 ) {
     val ext = LocalLirihColors.current
     val infinite = rememberInfiniteTransition(label = "lirih-orb")
-    val waveShift by infinite.animateFloat(
+    val spin by infinite.animateFloat(
         initialValue = 0f,
-        targetValue = 1f,
+        targetValue = 360f,
         animationSpec =
             infiniteRepeatable(
-                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                animation = tween(durationMillis = 16000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
-        label = "orb-wave",
+        label = "orb-spin",
     )
     val pulse by infinite.animateFloat(
         initialValue = 0.94f,
-        targetValue = 1.05f,
+        targetValue = 1.06f,
         animationSpec =
             infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
         label = "orb-pulse",
     )
+    val cachedSealPath = remember { Path() }
 
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val cx = w / 2f
-        val cy = h / 2f
-        val baseR = minOf(w, h) * 0.44f
-        val phase = waveShift * (2.0 * kotlin.math.PI)
-        val drift = kotlin.math.sin(phase).toFloat() * 0.12f
-
-        // 12-lobe scalloped seal inspired by assets/brand/app-icon.svg
-        val sealPath = Path()
-        val steps = 96
-        val lobes = 12.0
-        for (i in 0..steps) {
-            val theta = (i.toDouble() / steps.toDouble()) * 2.0 * kotlin.math.PI
-            val wobble = kotlin.math.cos(lobes * (theta + phase * 0.25)).toFloat()
-            val rad = baseR * (1.0f + 0.085f * wobble)
-            val px = cx + kotlin.math.cos(theta).toFloat() * rad
-            val py = cy + kotlin.math.sin(theta).toFloat() * rad
-            if (i == 0) sealPath.moveTo(px, py) else sealPath.lineTo(px, py)
-        }
-        sealPath.close()
-
-        // Soft lavender halo behind seal
-        drawCircle(
-            brush =
-                Brush.radialGradient(
-                    colors = listOf(ext.orbLight.copy(alpha = 0.45f), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = minOf(w, h) * 0.50f * pulse,
-                ),
-            radius = minOf(w, h) * 0.50f,
-            center = Offset(cx, cy),
-        )
-
-        clipPath(sealPath) {
-            drawRect(
-                brush =
-                    Brush.linearGradient(
-                        colors = listOf(ext.orbLight, ext.orbMid, ext.orbDeep),
-                        start = Offset(0f, 0f),
-                        end = Offset(w, h),
-                    ),
-            )
-            // Soft living inner sheen wave
-            val wave =
-                Path().apply {
-                    moveTo(-w * 0.1f, h * (0.58f + drift))
-                    cubicTo(
-                        w * 0.26f,
-                        h * (0.24f - drift),
-                        w * 0.62f,
-                        h * (0.84f + drift),
-                        w * 1.1f,
-                        h * (0.34f - drift * 0.7f),
-                    )
-                    lineTo(w * 1.1f, h * 1.1f)
-                    lineTo(-w * 0.1f, h * 1.1f)
-                    close()
-                }
-            drawPath(
-                path = wave,
-                brush =
-                    Brush.verticalGradient(
-                        colors = listOf(ext.orbLight.copy(alpha = 0.35f), ext.orbDeep.copy(alpha = 0.90f)),
-                    ),
-            )
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        // GPU-accelerated soft lavender breathing halo + orbital ring
+        Canvas(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = pulse
+                        scaleY = pulse
+                        rotationZ = -spin * 0.5f
+                    },
+        ) {
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val r = minOf(this.size.width, this.size.height) * 0.49f
             drawCircle(
                 brush =
                     Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
-                        center = Offset(w * (0.34f + drift * 0.25f), h * 0.26f),
-                        radius = baseR * 0.95f * pulse,
+                        colors = listOf(ext.orbLight.copy(alpha = 0.50f), Color.Transparent),
+                        center = Offset(cx, cy),
+                        radius = r,
                     ),
+                radius = r,
+                center = Offset(cx, cy),
+            )
+            // Subtle floating orbital sparkle dots
+            drawCircle(
+                color = ext.orbLight,
+                radius = r * 0.08f,
+                center = Offset(cx + r * 0.88f, cy - r * 0.10f),
+            )
+            drawCircle(
+                color = ext.ambientMint.copy(alpha = 0.95f),
+                radius = r * 0.06f,
+                center = Offset(cx - r * 0.85f, cy + r * 0.25f),
             )
         }
 
-        // Official white Lirih speech-bubble + violet keyhole emblem centered inside
-        val emblemSize = minOf(w, h) * 0.50f
-        val left = cx - emblemSize / 2f
-        val top = cy - emblemSize / 2f
-        drawLirihMarkPaths(
-            left = left,
-            top = top,
-            size = emblemSize,
-            bubbleColor = Color.White,
-            keyholeColor = ext.orbMid,
-        )
+        // GPU-rotated 12-lobe scalloped brand seal (path built only once per size change)
+        Canvas(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = spin
+                        scaleX = 0.96f + (pulse - 0.94f) * 0.35f
+                        scaleY = 0.96f + (pulse - 0.94f) * 0.35f
+                    },
+        ) {
+            val w = this.size.width
+            val h = this.size.height
+            val cx = w / 2f
+            val cy = h / 2f
+            val baseR = minOf(w, h) * 0.41f
+            cachedSealPath.reset()
+            val steps = 72
+            val lobes = 12.0
+            for (i in 0..steps) {
+                val theta = (i.toDouble() / steps.toDouble()) * 2.0 * kotlin.math.PI
+                val wobble = kotlin.math.cos(lobes * theta).toFloat()
+                val rad = baseR * (1.0f + 0.08f * wobble)
+                val px = cx + kotlin.math.cos(theta).toFloat() * rad
+                val py = cy + kotlin.math.sin(theta).toFloat() * rad
+                if (i == 0) cachedSealPath.moveTo(px, py) else cachedSealPath.lineTo(px, py)
+            }
+            cachedSealPath.close()
+
+            clipPath(cachedSealPath) {
+                drawRect(
+                    brush =
+                        Brush.linearGradient(
+                            colors = listOf(ext.orbLight, ext.orbMid, ext.orbDeep),
+                            start = Offset(0f, 0f),
+                            end = Offset(w, h),
+                        ),
+                )
+                drawCircle(
+                    brush =
+                        Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent),
+                            center = Offset(w * 0.34f, h * 0.24f),
+                            radius = baseR * 0.92f,
+                        ),
+                )
+            }
+        }
+
+        // Upright stationary official Lirih speech-bubble + keyhole emblem centered inside
+        Canvas(modifier = Modifier.size(size * 0.48f)) {
+            drawLirihMarkPaths(
+                left = 0f,
+                top = 0f,
+                size = this.size.minDimension,
+                bubbleColor = Color.White,
+                keyholeColor = ext.orbMid,
+            )
+        }
     }
 }
 
@@ -296,6 +307,7 @@ fun VaultInsightsCard(
     folderCounts: Map<String, Int>,
     selectedFolder: String?,
     activityBars: List<Int>,
+    insightCaption: String? = null,
     onSelectFolder: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -327,7 +339,7 @@ fun VaultInsightsCard(
                 Column {
                     Text("Vault Insights", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "$totalNotes notes across ${folderCounts.size} smart folders",
+                        text = insightCaption ?: "$totalNotes notes across ${folderCounts.size} smart folders",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
